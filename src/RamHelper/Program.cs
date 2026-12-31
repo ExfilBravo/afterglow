@@ -5,10 +5,13 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using Afterglow.Core;
 
-// Runs as administrator, because the memory bus needs it. All it accepts is colours for the memory sticks' LEDs.
+// Runs as administrator, because the hardware needs it. With no arguments it takes colours for the memory sticks' LEDs
+// and nothing else. With --sensors it hands out temperatures and fan speeds, and takes nothing.
 return args switch
 {
-    ["--install"] => Setup.Install(),
+    ["--install", .. var parts] => Setup.Install(parts is [] ? ["ram"] : parts),
+    [SensorLink.Argument] => SensorServer.Run(),
+    ["--dump", var file] => SensorServer.Dump(file),
     ["--uninstall"] => Setup.Uninstall(),
     [] => Server.Run(),
     _ => 2,
@@ -16,18 +19,29 @@ return args switch
 
 static class Server
 {
-    public static int Run()
+    /// <summary>A pipe that only this user's programs on this PC can open.</summary>
+    public static NamedPipeServerStream Open(string name)
     {
-        using var one = new Mutex(true, @"Global\Afterglow.RamHelper", out bool first);
-        if (!first) return 0;
         using var identity = WindowsIdentity.GetCurrent();
         var access = new PipeSecurity();
         access.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
         access.AddAccessRule(new(identity.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
-        using var pipe = NamedPipeServerStreamAcl.Create(RamLink.Pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, access);
-        using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
-            try { pipe.WaitForConnectionAsync(wait.Token).GetAwaiter().GetResult(); }
-            catch (OperationCanceledException) { return 0; }
+        return NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, access);
+    }
+
+    public static bool WaitForApp(NamedPipeServerStream pipe)
+    {
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try { pipe.WaitForConnectionAsync(wait.Token).GetAwaiter().GetResult(); return true; }
+        catch (OperationCanceledException) { return false; }
+    }
+
+    public static int Run()
+    {
+        using var one = new Mutex(true, @"Global\Afterglow.RamHelper", out bool first);
+        if (!first) return 0;
+        using var pipe = Open(RamLink.Pipe);
+        if (!WaitForApp(pipe)) return 0;
 
         try
         {
@@ -57,48 +71,64 @@ static class Server
 
 static class Setup
 {
-    public static int Install()
+    /// <summary>Sets up the parts asked for ("ram", "sensors") and takes away the others.</summary>
+    public static int Install(string[] parts)
     {
         try
         {
-            Tasks("/end", "/tn", RamLink.TaskName);
-            foreach (var p in Process.GetProcessesByName("Afterglow.RamHelper"))
-                using (p) if (p.Id != Environment.ProcessId) { p.Kill(); p.WaitForExit(3000); }
-
+            StopAll();
             // Program Files, so that only an administrator can change what runs as administrator.
             string from = AppContext.BaseDirectory;
-            Directory.CreateDirectory(Path.Combine(RamLink.Folder, "PawnIO"));
-            foreach (var f in Directory.GetFiles(from, "Afterglow.RamHelper.*").Concat(Directory.GetFiles(from, "System.*.dll"))) File.Copy(f, Path.Combine(RamLink.Folder, Path.GetFileName(f)), true);
-            foreach (var f in Directory.GetFiles(Path.Combine(from, "PawnIO"))) File.Copy(f, Path.Combine(RamLink.Folder, "PawnIO", Path.GetFileName(f)), true);
-
-            using var me = WindowsIdentity.GetCurrent();
-            string xml = Path.Combine(RamLink.Folder, "task.xml");
-            File.WriteAllText(xml, $"""
-                <?xml version="1.0" encoding="UTF-16"?>
-                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-                  <RegistrationInfo><Description>Lets Afterglow set the colours of the memory sticks. Runs only while Afterglow is open.</Description></RegistrationInfo>
-                  <Principals><Principal id="Author"><UserId>{me.User!.Value}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-                  <Settings>
-                    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-                    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-                    <AllowStartOnDemand>true</AllowStartOnDemand>
-                  </Settings>
-                  <Actions Context="Author"><Exec><Command>"{SecurityElement.Escape(RamLink.Exe)}"</Command></Exec></Actions>
-                </Task>
-                """, System.Text.Encoding.Unicode);
-            return Tasks("/create", "/tn", RamLink.TaskName, "/xml", xml, "/f");
+            if (Directory.Exists(RamLink.Folder)) Directory.Delete(RamLink.Folder, true);
+            foreach (var f in Directory.GetFiles(from, "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".pdb")))
+            {
+                string to = Path.Combine(RamLink.Folder, Path.GetRelativePath(from, f));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(f, to, true);
+            }
+            int bad = 0;
+            bad += Task(parts.Contains("ram"), RamLink.TaskName, RamLink.RamTask, "", "Lets Afterglow set the colours of the memory sticks. Runs only while Afterglow is open.");
+            bad += Task(parts.Contains("sensors"), SensorLink.TaskName, RamLink.SensorTask, SensorLink.Argument, "Lets Afterglow read temperatures and fan speeds. Runs only while Afterglow is open.");
+            return bad;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 1; }
     }
 
-    public static int Uninstall()
+    static int Task(bool wanted, string name, string xml, string argument, string about)
+    {
+        if (!wanted) { Tasks("/delete", "/tn", name, "/f"); return 0; }
+        using var me = WindowsIdentity.GetCurrent();
+        File.WriteAllText(xml, $"""
+            <?xml version="1.0" encoding="UTF-16"?>
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <RegistrationInfo><Description>{about}</Description></RegistrationInfo>
+              <Principals><Principal id="Author"><UserId>{me.User!.Value}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+              <Settings>
+                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+              </Settings>
+              <Actions Context="Author"><Exec><Command>"{SecurityElement.Escape(RamLink.Exe)}"</Command><Arguments>{argument}</Arguments></Exec></Actions>
+            </Task>
+            """, System.Text.Encoding.Unicode);
+        return Tasks("/create", "/tn", name, "/xml", xml, "/f") == 0 ? 0 : 1;
+    }
+
+    static void StopAll()
     {
         Tasks("/end", "/tn", RamLink.TaskName);
-        Tasks("/delete", "/tn", RamLink.TaskName, "/f");
+        Tasks("/end", "/tn", SensorLink.TaskName);
         foreach (var p in Process.GetProcessesByName("Afterglow.RamHelper"))
             using (p) if (p.Id != Environment.ProcessId) { p.Kill(); p.WaitForExit(3000); }
+    }
+
+    public static int Uninstall()
+    {
+        StopAll();
+        Tasks("/delete", "/tn", RamLink.TaskName, "/f");
+        Tasks("/delete", "/tn", SensorLink.TaskName, "/f");
         try { if (Directory.Exists(RamLink.Folder)) Directory.Delete(RamLink.Folder, true); return 0; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 1; }
     }

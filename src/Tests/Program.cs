@@ -13,6 +13,19 @@ if (args is ["--looks", .. var wishes])
     return 0;
 }
 
+if (args is ["--sensors", var seconds])
+{
+    // Prints this PC's real readings through the helper: Tests.dll --sensors 10
+    using var feed = new SensorFeed();
+    using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+    string maker = $"{k?.GetValue("BaseBoardManufacturer")} {k?.GetValue("BaseBoardProduct")}";
+    var since = System.Diagnostics.Stopwatch.StartNew();
+    feed.Arrived += all => Console.WriteLine($"{since.Elapsed.TotalSeconds,5:0.0}s  " + (all == null ? "no answer" : string.Join("  ", SensorFeed.Pick(all, maker).Where(r => !SensorFeed.MayBeEmpty(r)).Select(r => $"{r.Name} {r.Value:0}"))));
+    feed.Start(); Thread.Sleep(1500); feed.Stop(); feed.Start(); // leaving the page and coming straight back
+    Thread.Sleep(int.Parse(seconds) * 1000);
+    return 0;
+}
+
 int bad = 0;
 void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
 var red = new Rgb(255, 0, 0);
@@ -126,6 +139,17 @@ using (var e = new Engine(z => z.Id == "good" ? off : new() { Leds = 999 }, ("a"
     Check("a failed device is found again", opened >= 2 && flaky!.Count > 3);
 }
 Check("devices are released on exit", good.Closed && flaky!.Closed);
+RawSensor Raw(string id, string kind, string name, float? v, string device = "Nuvoton NCT6798D", string of = "SuperIO") => new(id, device, of, name, kind, v);
+RawSensor[] pc = [Raw("/lpc/x/temperature/1", "Temperature", "Temperature #1", 33.5f), Raw("/lpc/x/temperature/2", "Temperature", "Temperature #2", 34), Raw("/lpc/x/temperature/5", "Temperature", "Temperature #5", -11),
+    Raw("/lpc/x/fan/0", "Fan", "Fan #1", 0), Raw("/lpc/x/fan/1", "Fan", "Fan #2", 752), Raw("/lpc/x/fan/3", "Fan", "Fan #4", 1115), Raw("/c/22", "Temperature", "CPU Package", 37, "i7", "Cpu"), Raw("/c/23", "Temperature", "P-Core #1 Distance to TjMax", 60, "i7", "Cpu"),
+    Raw("/gpu-nvidia/0/temperature/0", "Temperature", "GPU Core", 54, "RTX", "GpuNvidia"), Raw("/gpu-nvidia/0/fan/1", "Fan", "GPU Fan 1", 0, "RTX", "GpuNvidia"), Raw("/gpu-nvidia/0/fan/2", "Fan", "GPU Fan 2", 900, "RTX", "GpuNvidia")];
+var picked = SensorFeed.Pick(pc, "ASUSTeK COMPUTER INC. PRIME B760M-A AX6 II");
+Check("sensors in plain words", picked.Select(r => r.Name).SequenceEqual(["CPU", "Graphics card", "Motherboard", "CPU fan", "Chassis fan 1", "Chassis fan 2", "Graphics card fans"]) && picked[2].Value == 34 && picked[^1].Value == 900);
+Check("empty fan headers can be told apart", picked.Where(SensorFeed.MayBeEmpty).Select(r => r.Name).SequenceEqual(["Chassis fan 1"]));
+Check("other boards don't get guessed names", SensorFeed.Pick(pc, "Other board").Any(r => r.Name == "Board fan 2") && SensorFeed.Pick([Raw("/c/22", "Temperature", "CPU Package", null, "i7", "Cpu")], "").Count == 0);
+using (var wire = new MemoryStream()) { SensorLink.Write(wire, pc); wire.Position = 0; Check("sensors survive the trip", SensorLink.Read(wire).SequenceEqual(pc)); }
+try { SensorLink.Read(new MemoryStream([255, 255, 255, 127, 0])); Check("odd sensor data is refused", false); } catch (IOException) { Check("odd sensor data is refused", true); }
+
 Console.WriteLine(bad == 0 ? "all passed" : $"{bad} failed");
 return bad;
 

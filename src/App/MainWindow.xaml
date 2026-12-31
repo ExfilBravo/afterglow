@@ -50,6 +50,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,0,0,-1">
           <ToggleButton x:Name="TabLook" Style="{StaticResource Tab}" Content="Look"/>
           <ToggleButton x:Name="TabLights" Style="{StaticResource Tab}" Content="Lights"/>
+          <ToggleButton x:Name="TabSensors" Style="{StaticResource Tab}" Content="Sensors"/>
           <ToggleButton x:Name="TabSettings" Style="{StaticResource Tab}" Content="Settings"/>
         </StackPanel>
       </Border>
@@ -135,6 +136,33 @@
             <StackPanel x:Name="Lights"/>
           </StackPanel>
 
+          <StackPanel x:Name="PageSensors">
+            <StackPanel x:Name="SensorsOff">
+              <TextBlock Text="Temperatures and fan speeds" Style="{StaticResource Head}"/>
+              <TextBlock Style="{StaticResource Quiet}" Margin="0,0,0,14" Text="See how warm your PC is and how fast its fans are turning. Afterglow only reads them; it doesn't change your fans."/>
+              <Button x:Name="SensorsAdd" Style="{StaticResource Main}" Content="Turn on sensors" HorizontalAlignment="Left"/>
+              <TextBlock Style="{StaticResource Quiet}" Margin="0,10,0,0" Text="Windows asks for permission to add the small helper this needs."/>
+            </StackPanel>
+            <StackPanel x:Name="SensorsLive">
+              <StackPanel x:Name="TempsPart" Margin="0,0,0,10">
+                <DockPanel Margin="0,0,0,8">
+                  <Border Style="{StaticResource Set}" DockPanel.Dock="Right"><StackPanel Orientation="Horizontal">
+                    <ToggleButton x:Name="Celsius" Style="{StaticResource Segment}" Padding="10,3,10,4" Content="°C" AutomationProperties.Name="Celsius"/>
+                    <ToggleButton x:Name="Fahrenheit" Style="{StaticResource Segment}" Padding="10,3,10,4" Content="°F" AutomationProperties.Name="Fahrenheit"/>
+                  </StackPanel></Border>
+                  <TextBlock Text="Temperatures" Style="{StaticResource Head}" Margin="0" VerticalAlignment="Center"/>
+                </DockPanel>
+                <StackPanel x:Name="Temps"/>
+              </StackPanel>
+              <StackPanel x:Name="FansPart">
+                <TextBlock Text="Fans" Style="{StaticResource Head}" Margin="0,0,0,8"/>
+                <StackPanel x:Name="Fans"/>
+              </StackPanel>
+              <TextBlock Style="{StaticResource Quiet}" Text="Lines show the last two minutes. Fans that share a hub show as one."/>
+            </StackPanel>
+            <TextBlock x:Name="SensorsNote" Style="{StaticResource Quiet}" Margin="0,8,0,0"/>
+          </StackPanel>
+
           <StackPanel x:Name="PageSettings">
             <TextBlock Text="Appearance" Style="{StaticResource Head}"/>
             <Border Style="{StaticResource Set}" Margin="0,0,0,24"><UniformGrid x:Name="Modes" Rows="1"/></Border>
@@ -147,6 +175,9 @@
             <TextBlock Text="RAM" Style="{StaticResource Head}"/>
             <CheckBox x:Name="Ram" Content="Control RAM lights"/>
             <TextBlock x:Name="RamText" Style="{StaticResource Quiet}" Margin="0,6,50,24" Text="Windows asks for permission to add or remove the small helper this needs."/>
+            <TextBlock Text="Sensors" Style="{StaticResource Head}"/>
+            <CheckBox x:Name="Sense" Content="Read temperatures and fans"/>
+            <TextBlock Style="{StaticResource Quiet}" Margin="0,6,50,24" Text="Uses the same helper, only while the Sensors page is open."/>
             <StackPanel x:Name="AsusCard" Margin="0,0,0,24">
               <TextBlock Text="Armoury Crate" Style="{StaticResource Head}" Margin="0,0,0,4"/>
               <TextBlock x:Name="AsusText" Style="{StaticResource Quiet}" Margin="0,0,0,10"/>

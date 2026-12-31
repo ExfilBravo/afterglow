@@ -121,9 +121,10 @@ public partial class MainWindow : Window
         AsusTake.Click += async (_, _) => await SwitchAsus();
         Power.Click += (_, _) => Apply(_s.Scene with { Effect = Power.IsChecked == true ? _s.Before ?? Fx.Solid : Fx.Off });
 
-        _tabs = [TabLook, TabLights, TabSettings];
+        _tabs = [TabLook, TabLights, TabSensors, TabSettings];
         for (int i = 0; i < _tabs.Length; i++) { int at = i; _tabs[i].Click += (_, _) => OpenTab(at); }
         OpenTab(0);
+        SetUpSensors();
         foreach (var (choice, name) in new[] { (ThemeChoice.Windows, "Automatic"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
         {
             var b = new ToggleButton { Content = name, Tag = choice, Style = (Style)FindResource("Segment"), ToolTip = choice == ThemeChoice.Windows ? "Follows the light or dark setting in Windows" : null };
@@ -270,7 +271,7 @@ public partial class MainWindow : Window
 
     internal void OpenTab(int at)
     {
-        var pages = new[] { PageLook, PageLights, PageSettings };
+        var pages = new[] { PageLook, PageLights, PageSensors, PageSettings };
         for (int i = 0; i < _tabs.Length; i++)
         {
             _tabs[i].IsChecked = i == at;
@@ -623,7 +624,7 @@ public partial class MainWindow : Window
         AsusButton.IsEnabled = AsusTake.IsEnabled = true;
         _asusBusy = false;
         ShowAsus();
-        if (!ok) OpenTab(2);
+        if (!ok) OpenTab(3);
         if (!ok) AsusText.Text = "That didn't go through, so nothing may have changed. Try again and choose Yes when Windows asks.";
     }
 
@@ -631,17 +632,7 @@ public partial class MainWindow : Window
     {
         if (_demo) return;
         bool on = Ram.IsChecked == true;
-        Ram.IsEnabled = false;
-        try
-        {
-            string exe = System.IO.Path.Combine(AppContext.BaseDirectory, "ram", "Afterglow.RamHelper.exe");
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, on ? "--install" : "--uninstall") { UseShellExecute = true, Verb = "runas" });
-            await p!.WaitForExitAsync();
-        }
-        catch (Win32Exception) { } // permission declined
-        RamSticks.RetryNow();
-        Ram.IsChecked = RamSticks.Enabled;
-        Ram.IsEnabled = true;
+        await SwitchHelper(on, SensorFeed.Enabled);
         _s.RamLights = RamSticks.Enabled; // a declined prompt counts as no, so it isn't asked at every start
         Changed();
     }
@@ -681,7 +672,7 @@ public partial class MainWindow : Window
         Must("lights back on", _s.Scene.Effect == Fx.Wash && Power.IsChecked == true);
         Click(Through); Must("through", _s.Scene.Flow == Flow.Through && Around.IsChecked == false);
         Click(Around); Must("around", _s.Scene.Flow == Flow.Around && Through.IsChecked == false);
-        for (int i = 0; i < 3; i++) { Click(_tabs[i]); Must($"tab {i}", _tabs.Count(t => t.IsChecked == true) == 1 && _tabs[i].IsChecked == true); }
+        for (int i = 0; i < _tabs.Length; i++) { Click(_tabs[i]); Must($"tab {i}", _tabs.Count(t => t.IsChecked == true) == 1 && _tabs[i].IsChecked == true); }
         foreach (ToggleButton b in Modes.Children) { Click(b); Must($"theme {b.Tag}", _s.Theme == (ThemeChoice)b.Tag && b.IsChecked == true && (_s.Theme == ThemeChoice.Windows || Theme.Dark == (_s.Theme == ThemeChoice.Dark))); }
         foreach (var z in _engine.Zones) { Pick(z.Id); UpdateLayout(); Must($"pick {z.Name}", View.Selected == z.Id && TabLights.IsChecked == true); StartTest(z); Settle(); Must($"test {z.Name}", _engine.Single?.Zone == z.Id); Must($"stop button in view for {z.Name}", TestInView()); View.Draw(); Click(TestDone); Must($"stop {z.Name}", _engine.Single == null && !TestCard.IsVisible); StartTest(z); Click(_testButton!); Must($"stop {z.Name} from its button", _engine.Single == null); StartTest(z); Apply(_s.Scene with { Speed = 0.5 }); Must("a new look stops the test", _engine.Single == null); }
         StartGuide();
@@ -716,6 +707,15 @@ public partial class MainWindow : Window
         }
         else Must("no AI, no box", !WishPart.IsVisible && !UseAi.IsEnabled);
         Click((ToggleButton)Effects.Children[0]);
+        Click(TabSensors); DemoReadings(); UpdateLayout();
+        Must("sensors show", SensorsLive.IsVisible && !SensorsOff.IsVisible && Temps.Children.Count == 3 && Fans.Children.Count == 3);
+        Must("empty fan header hidden", !_rows.ContainsKey("f3") && _rows["/gpu/fan/1"].Figure.Text == "Stopped");
+        string warm = _rows["t3"].Figure.Text; Click(Fahrenheit); Must("Fahrenheit", _s.Fahrenheit && Celsius.IsChecked == false && _rows["t3"].Figure.Text != warm && _rows["t3"].Unit.Text == "°F");
+        Click(Celsius); Must("Celsius", !_s.Fahrenheit && _rows["t3"].Figure.Text == warm);
+        ShowReadings([new("t1", "CPU", false, 40), new("f3", "Chassis fan 3", true, 900), new("f1", "CPU fan", true, 700)], 121); Must("readings come and go", Temps.Children.Count == 1 && Fans.Children.Count == 2);
+        Sense.IsChecked = false; _demoSensors = false; ShowSensors(); UpdateLayout(); Must("sensors off", SensorsOff.IsVisible && !SensorsLive.IsVisible);
+        Click(SensorsAdd); Must("sensors back on", SensorsLive.IsVisible && Sense.IsChecked == true);
+        Click(_tabs[0]);
         Hex.Text = "#00FF50"; Must("colour code", _s.Scene.Color == new Rgb(0, 255, 80));
         Bright.Value = 35; Must("brightness", Math.Abs(_s.Scene.Brightness - 0.35) < 0.001);
         return bad;
@@ -765,6 +765,7 @@ public partial class MainWindow : Window
         _tray?.Dispose();
         _making?.Cancel();
         _maker.Dispose();
+        _feed.Dispose();
         _engine.Dispose();
         Application.Current.Shutdown();
     }

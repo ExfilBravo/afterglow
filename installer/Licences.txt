@@ -18,6 +18,14 @@ https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF
 HidSharp, by James F. Bellinger: Apache License 2.0. https://www.zer7.com/software/hidsharp
 The Apache License 2.0 is at https://www.apache.org/licenses/LICENSE-2.0
 
+LibreHardwareMonitorLib (reads temperatures and fan speeds), with RAMSPDToolkit, DiskInfoToolkit and BlackSharp.Core:
+Mozilla Public License 2.0, https://mozilla.org/MPL/2.0. Used unchanged. Source code:
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+https://github.com/Blacktempel/RAMSPDToolkit
+https://github.com/Blacktempel/DiskInfoToolkit
+https://github.com/Blacktempel/BlackSharp
+Mono.Posix.NETStandard: MIT License, Copyright (c) .NET Foundation and Contributors.
+
 LLVM OpenMP: see ai\runtime\LICENSE-LLVM-OpenMP.
 PawnIO module for the memory bus: see PawnIO\COPYING.txt and PawnIO\README.txt.
 .NET: MIT License, Copyright (c) .NET Foundation and Contributors.

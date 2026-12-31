@@ -16,6 +16,7 @@ public sealed class Settings
     public bool? RamLights { get; set; }
     /// <summary>Whether to offer looks designed by the offline AI. Looks already saved work either way.</summary>
     public bool DescribeLooks { get; set; } = true;
+    public bool Fahrenheit { get; set; }
     public ThemeChoice Theme { get; set; }
     /// <summary>The effect to go back to when the lights are switched on again.</summary>
     public Effect? Before { get; set; }

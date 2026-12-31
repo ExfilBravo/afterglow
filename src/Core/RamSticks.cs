@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Pipes;
 
 namespace Afterglow.Core;
@@ -10,7 +9,7 @@ public sealed class RamSticks : ILightDevice
     readonly NamedPipeClientStream _pipe;
     public IReadOnlyList<Zone> Zones { get; }
     public int MinFrameMs => 25;
-    public static bool Enabled => File.Exists(RamLink.Exe);
+    public static bool Enabled => File.Exists(RamLink.Exe) && File.Exists(RamLink.RamTask);
 
     RamSticks(NamedPipeClientStream pipe, byte[] leds)
     {
@@ -31,16 +30,10 @@ public sealed class RamSticks : ILightDevice
     {
         if (startHelper && (!Enabled || Environment.TickCount64 < _retryAt)) return null;
         _retryAt = Environment.TickCount64 + 30000; // don't keep restarting the helper if there's nothing to find
-        var pipe = new NamedPipeClientStream(".", RamLink.Pipe, PipeDirection.InOut);
+        NamedPipeClientStream? pipe = null;
         try
         {
-            try { pipe.Connect(200); }
-            catch (TimeoutException) when (startHelper)
-            {
-                using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), ["/run", "/tn", RamLink.TaskName]) { CreateNoWindow = true, UseShellExecute = false });
-                p?.WaitForExit(3000);
-                pipe.Connect(5000);
-            }
+            pipe = Helper.Connect(RamLink.Pipe, RamLink.TaskName, startHelper);
             int count = pipe.ReadByte();
             if (count > 0)
             {
@@ -51,7 +44,7 @@ public sealed class RamSticks : ILightDevice
             }
         }
         catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
-        pipe.Dispose();
+        pipe?.Dispose();
         return null;
     }
 

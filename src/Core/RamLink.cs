@@ -10,4 +10,6 @@ public static class RamLink
     public const string TaskName = "Afterglow RAM lights";
     public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Afterglow RAM helper");
     public static readonly string Exe = Path.Combine(Folder, "Afterglow.RamHelper.exe");
+    /// <summary>Each part that is set up leaves its task here, so the app can tell without asking Windows.</summary>
+    public static readonly string RamTask = Path.Combine(Folder, "task.xml"), SensorTask = Path.Combine(Folder, "sensors.xml");
 }

@@ -79,7 +79,9 @@ public partial class App : Application
         if (e.Contains("--lights")) w.Pick("aura-1");
         if (e.Contains("--guide")) w.DemoGuide(false);
         if (e.Contains("--matched")) w.DemoGuide(true);
-        if (e.Contains("--settings")) w.OpenTab(2);
+        if (e.Contains("--settings")) w.OpenTab(3);
+        if (e.Contains("--sensors")) { w.OpenTab(2); w.DemoReadings(); }
+        if (e.Contains("--sensors-off")) { w.OpenTab(2); w.DemoSensorsOff(); }
         if (e.Contains("--test-card")) { var c = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(0.7) }; c.Tick += (_, _) => { c.Stop(); w.DemoTest(); }; c.Start(); }
         if (e.Contains("--number")) { var c = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(0.7) }; c.Tick += (_, _) => { c.Stop(); w.DemoNumber("60"); }; c.Start(); }
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
