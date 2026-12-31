@@ -68,7 +68,7 @@ double[] Pace(int ring) { int At(double t) { var l = (s with { Effect = Effect.C
 Check("light moves at the same pace whatever the fan size", Math.Abs(Pace(16)[0] - Pace(60)[0]) <= 1 && Math.Abs(Pace(24)[0] - Pace(60)[0]) <= 1);
 Check("fans default to 60 LEDs", new ZoneSetting().Ring == 60 && around.Render(5, 60).Distinct().Count() > 50);
 Check("a port's LED count doesn't change its speed", new[] { Effect.Rainbow, Effect.Cycle, Effect.Comet, Effect.Wave, Effect.Wash }.All(fx => new[] { 1, 8, 24 }.All(n => new[] { 1.3, 7.7 }.All(at => (around with { Effect = fx }).Render(at, n, ring: 60).SequenceEqual((around with { Effect = fx }).Render(at, 60, ring: 60).Take(n))))));
-Check("a RAM stick is one full turn", around.Render(5, new Zone("r", "r", "", 8, 8) { Fixed = true }, 8).Distinct().Count() == 8);
+Check("a RAM stick is one full turn", around.Render(5, new Zone("r", "r", "", 8, 8) { Fixed = true, What = Thing.Ram }, 8).Distinct().Count() == 8);
 var grid2 = Enumerable.Range(0, 97).Select(i => (i % 17 / 16.0, i / 17 / 5.0)).ToArray();
 Check("cycle varies across the keyboard", around.Render(5, 97, grid2, false).Distinct().Count() > 10);
 var comet = s with { Flow = Flow.Through, Effect = Effect.Comet, Color = red, Brightness = 1 };
@@ -149,6 +149,20 @@ Check("empty fan headers can be told apart", picked.Where(SensorFeed.MayBeEmpty)
 Check("other boards don't get guessed names", SensorFeed.Pick(pc, "Other board").Any(r => r.Name == "Board fan 2") && SensorFeed.Pick([Raw("/c/22", "Temperature", "CPU Package", null, "i7", "Cpu")], "").Count == 0);
 using (var wire = new MemoryStream()) { SensorLink.Write(wire, pc); wire.Position = 0; Check("sensors survive the trip", SensorLink.Read(wire).SequenceEqual(pc)); }
 try { SensorLink.Read(new MemoryStream([255, 255, 255, 127, 0])); Check("odd sensor data is refused", false); } catch (IOException) { Check("odd sensor data is refused", true); }
+
+await OpenRgbTests.Run(Check);
+
+string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+string clean = Report.Clean($@"Can't open \\?\hid#vid_1b1c&pid_1b73#SERIAL123#{{x}} or {home}\AppData\a.json or C:\Users\Somebody Else\b, {Environment.UserName} on {Environment.MachineName}");
+Check("reports leave out names, folders and serial numbers", clean == @"Can't open (device) or (home)\AppData\a.json or (home)\b, (name) on (name)");
+var (small, whole) = Report.Link("Fan & strip: 50% dim?\nMore #here", "- a");
+Check("report link holds exactly what was written", !whole && Uri.UnescapeDataString(small).EndsWith("?title=Fan & strip: 50% dim?&body=" + Report.Text("Fan & strip: 50% dim?\nMore #here", "- a")) && small.Count(c => c == '&') == 1 && !small.Contains('#'));
+var (big, cut) = Report.Link("Dark", string.Concat(Enumerable.Repeat("- a long line of details\n", 900)));
+Check("a long report is shortened, keeping the words", cut && big.Length <= 5000 && big.Contains("Dark"));
+var (wide, cutToo) = Report.Link(string.Concat(Enumerable.Repeat("😀", 1000)), "- a");
+Check("long words in any script still make a link", cutToo && wide.Length is > 1000 and <= 5000 && !wide.Contains("%EF%BF%BD"));
+Report.Note("Hub", new IOException("gone")); Report.Note("Hub", new IOException("gone"));
+Check("repeated problems are counted", Report.Problems.Contains("Hub: IOException: gone (2 times)"));
 
 Console.WriteLine(bad == 0 ? "all passed" : $"{bad} failed");
 return bad;

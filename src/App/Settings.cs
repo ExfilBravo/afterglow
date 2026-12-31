@@ -6,6 +6,12 @@ using Afterglow.Core;
 
 namespace Afterglow;
 
+/// <summary>Angled: the front comes to a point, half glass and half mesh. The other two are flat.</summary>
+public enum CaseStyle { Angled, Mesh, Glass }
+
+/// <summary>What the picture shows.</summary>
+public sealed record Rig(CaseStyle Case, int FrontFans, bool RearFan, bool Liquid);
+
 public sealed record Preset(string Name, Scene Scene);
 
 public sealed class Settings
@@ -16,6 +22,20 @@ public sealed class Settings
     public bool? RamLights { get; set; }
     /// <summary>Whether to offer looks designed by the offline AI. Looks already saved work either way.</summary>
     public bool DescribeLooks { get; set; } = true;
+    /// <summary>Whether to look for lights that OpenRGB controls.</summary>
+    public bool OpenRgb { get; set; } = true;
+    /// <summary>What the picture shows. Null picks the case by itself.</summary>
+    public CaseStyle? Case { get; set; }
+    public int FrontFans { get; set; } = 3;
+    public bool RearFan { get; set; } = true;
+    /// <summary>Null goes by what is found.</summary>
+    public bool? LiquidCooler { get; set; }
+
+    public Rig Rig(IReadOnlyList<Zone> zones)
+    {
+        var look = Case ?? (Zones.Keys.Any(k => k.StartsWith("ibp-", StringComparison.Ordinal)) || zones.Any(z => z.Id.StartsWith("ibp-", StringComparison.Ordinal)) ? CaseStyle.Angled : CaseStyle.Mesh);
+        return new(look, Math.Clamp(FrontFans, 0, 3), RearFan, LiquidCooler ?? zones.Any(z => z.Likely == Part.Pump));
+    }
     public bool Fahrenheit { get; set; }
     public ThemeChoice Theme { get; set; }
     /// <summary>The effect to go back to when the lights are switched on again.</summary>
@@ -33,7 +53,7 @@ public sealed class Settings
     static readonly string File_ = Path.Combine(Dir, "settings.json");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 
-    public ZoneSetting For(Zone z) => Zones.GetOrAdd(z.Id, _ => new ZoneSetting { Leds = z.DefaultLeds });
+    public ZoneSetting For(Zone z) => Zones.GetOrAdd(z.Id, _ => new ZoneSetting { Leds = z.DefaultLeds, On = !z.OptIn, Parts = z.Likely is { } p ? [p] : null, FanLeds = z.Likely != null ? Math.Clamp(z.DefaultLeds, 1, 60) : 8 });
 
     public static Settings Load()
     {

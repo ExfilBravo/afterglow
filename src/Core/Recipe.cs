@@ -190,14 +190,17 @@ public sealed record Recipe(string Name, IReadOnlyList<Rgb> Background, IReadOnl
     }
 
     /// <summary>Where a zone's LEDs are, matching the picture of the case. A port nobody has matched yet counts as the front fans.</summary>
-    public static Spot[] Places(Zone zone, int count, IReadOnlyList<Part>? parts, int fanLeds)
+    public static Spot[] Places(Zone zone, int count, IReadOnlyList<Part>? parts, int fanLeds, int frontFans = 3)
     {
         var at = new Spot[count];
         for (int i = 0; i < count; i++)
         {
             if (zone.Points is { } p) { var (x, y) = i < p.Count ? p[i] : (0.5, 0.5); at[i] = new(x, y, x, 3, false); continue; }
             double k = count > 1 ? (double)i / (count - 1) : 0;
-            if (zone.Fixed) { at[i] = new(zone.Id.EndsWith('2') ? 0.6 : 0.54, 0.14 + 0.3 * k, k, 1, false); continue; }
+            if (zone.What is Thing.Gpu) { at[i] = new(0.07 + 0.55 * k, 0.54, k, 1, false); continue; }
+            if (zone.What is Thing.Board) { at[i] = new(0.135, 0.12 + 0.28 * k, k, 1, false); continue; }
+            if (zone.What is not (Thing.Port or Thing.Ram)) { at[i] = new(count > 1 ? k : 0.5, 0.5, k, 1, false); continue; }
+            if (zone.What == Thing.Ram) { at[i] = new(zone.OptIn ? 0.54 + Math.Min(zone.Nth, 3) * 0.035 : zone.Id.EndsWith('2') ? 0.6 : 0.54, 0.14 + 0.3 * k, k, 1, false); continue; }
             var part = parts is { Count: > 0 } ? parts[0] : Part.Front;
             if (part == Part.Strip)
             {
@@ -206,13 +209,18 @@ public sealed record Recipe(string Name, IReadOnlyList<Rgb> Background, IReadOnl
                 at[i] = d < 0.65 ? new(0.895, 0.14 + d, k, 1, false) : new(0.895 - (d - 0.65), 0.83, k, 1, false);
                 continue;
             }
-            int each = Math.Max(1, fanLeds), fan = i / each % 3;
-            var (cx, cy, r) = part switch { Part.Cpu => (0.375, 0.3, 0.125), Part.Rear => (0.1, 0.25, 0.115), _ => (0.86, 0.805 - fan * 0.29, 0.138) };
+            int each = Math.Max(1, fanLeds), fan = i / each % Math.Max(1, frontFans);
+            var front = FrontFan(fan, frontFans);
+            if (part == Part.Top) { at[i] = new(0.17 + 0.6 * k, 0.12, k, 1, false); continue; }
+            var (cx, cy, r) = part switch { Part.Pump => (0.3, 0.3, 0.07), Part.Cpu => (0.375, 0.3, 0.125), Part.Rear => (0.1, 0.25, 0.115), _ => (0.86, front.Y, front.R) };
             double turn = (i % each + 0.5) / each, a = turn * 2 * Math.PI;
             at[i] = new(cx + Math.Sin(a) * r * 0.75, cy - Math.Cos(a) * r * 0.75, turn, 1, true);
         }
         return at;
     }
+
+    /// <summary>Height and size of a front fan, counted from the bottom.</summary>
+    public static (double Y, double R) FrontFan(int i, int of) => of >= 3 ? (0.805 - i * 0.29, 0.138) : of == 2 ? (0.66 - i * 0.32, 0.153) : (0.5, 0.153);
 
     /// <summary>One lap across, for small samples.</summary>
     public static Spot[] Row(int count) => [.. Enumerable.Range(0, count).Select(i => new Spot((double)i / count, 0.55, (double)i / count, 2, true))];

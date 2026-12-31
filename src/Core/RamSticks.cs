@@ -14,7 +14,7 @@ public sealed class RamSticks : ILightDevice
     RamSticks(NamedPipeClientStream pipe, byte[] leds)
     {
         _pipe = pipe;
-        Zones = [.. leds.Select((n, i) => new Zone($"ram-{i + 1}", $"RAM stick {i + 1}", $"{n} LEDs", n, n) { Fixed = true })];
+        Zones = [.. leds.Select((n, i) => new Zone($"ram-{i + 1}", $"RAM stick {i + 1}", $"{n} LEDs", n, n) { Fixed = true, What = Thing.Ram })];
     }
 
     /// <summary>RAM lights are on unless the user said no, so the first launch sets them up by itself.</summary>

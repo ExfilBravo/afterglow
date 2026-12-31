@@ -19,13 +19,16 @@ public sealed class Stage : FrameworkElement
         public Point[] Path = [];
         public Part? Part;
         public int First; // which fan of a chain
+        public (double From, double To) Slice = (0, 1); // of its zone's LEDs
+        public string? Desk; // the device on the desk this is part of
+        public double Unit; // width of a normal key
         /// <summary>Lays the flat Box onto its surface in the 3D picture.</summary>
         public Matrix Turn = Matrix.Identity;
         public Point On(Point p) => Turn.Transform(p);
         public Rect Seen => Rect.Transform(Box, Turn);
     }
 
-    static readonly (Part Part, string Name)[] Names = [(Part.Front, "Front fans"), (Part.Cpu, "CPU fan"), (Part.Rear, "Rear fan"), (Part.Strip, "Light strip")];
+    static readonly (Part Part, string Name)[] Names = [(Part.Front, "Front fans"), (Part.Cpu, "CPU fan"), (Part.Rear, "Rear fan"), (Part.Strip, "Light strip"), (Part.Top, "Top fans"), (Part.Pump, "Pump")];
     public static string NameOf(Part part) => Names.First(n => n.Part == part).Name;
 
     const int Cell = 8; // the glow is worked out on a coarse grid and stretched, which blurs it for free
@@ -43,6 +46,9 @@ public sealed class Stage : FrameworkElement
     Spot? _hover;
 
     public Engine? Engine { get; set; }
+    public Func<Rig>? Fitted { get; set; }
+    Rig _rig = new(CaseStyle.Angled, 3, true, false);
+    readonly List<(Thing What, string Name, Matrix Turn, double Size, Rect Cell)> _things = [];
     public Func<Zone, ZoneSetting>? Setting { get; set; }
     /// <summary>The light clicked, or null for a part no port has been matched to.</summary>
     public event Action<string?>? Picked;
@@ -101,27 +107,39 @@ public sealed class Stage : FrameworkElement
     public void Rebuild()
     {
         _spots.Clear();
+        _things.Clear();
         _paint.Clear();
         _hover = null;
         double w = ActualWidth, h = ActualHeight;
         if (Engine == null || Setting == null || w < 80 || h < 80) return;
         var zones = Engine.Zones.OrderBy(z => z.Id, StringComparer.Ordinal).ToList();
-        var ports = zones.Where(z => !z.Fixed).ToList();
-        var sticks = zones.Where(z => z.Fixed && z.Points == null).ToList();
-        var keys = zones.Where(z => z.Points != null).ToList();
+        _rig = Fitted?.Invoke() ?? _rig;
+        bool angled = _rig.Case == CaseStyle.Angled;
+        var ports = zones.Where(z => z.What == Thing.Port).ToList();
+        var sticks = zones.Where(z => z.What == Thing.Ram).ToList();
+        var cards = zones.Where(z => z.What == Thing.Gpu).ToList();
+        var boards = zones.Where(z => z.What == Thing.Board).ToList();
+        // One keyboard is drawn key by key; a second one, like a keypad, joins the other things on the desk.
+        var keys = zones.Where(z => z.What == Thing.Keyboard && z.Points != null).OrderByDescending(z => z.Points!.Count).Take(1).ToList();
+        var edges = zones.Where(z => keys.Count > 0 && z.What == Thing.Keyboard && z.Device != null && z.Device == keys[0].Device && z != keys[0]).ToList();
+        var desk0 = zones.Where(z => z.What is Thing.Mouse or Thing.Mat or Thing.Headset or Thing.Other or Thing.Keyboard).Except(keys).Except(edges).GroupBy(z => z.Device ?? z.Id).OrderBy(g => g.First().What).ToList();
+        bool aside = keys.Count + desk0.Count > 0;
 
         const double pad = 18, label = 26;
-        bool tower = ports.Count + sticks.Count > 0;
-        double tall = !tower ? 0 : Math.Max(40, Math.Min(h - pad * 2 - label, (w - pad * 2) * (keys.Count > 0 ? 0.56 : 1) / Model.Aspect)), broad = tall * Model.Aspect;
+        bool tower = ports.Count + sticks.Count + cards.Count + boards.Count > 0;
+        double tall = !tower ? 0 : Math.Max(40, Math.Min(h - pad * 2 - label, (w - pad * 2) * (aside ? 0.56 : 1) / Model.Aspect(angled))), broad = tall * Model.Aspect(angled);
 
         // The keyboard lies on the desk beside it, turned a little and tipped away.
         const double turn = 17 * Math.PI / 180, tip = 0.66;
         var desk = new Matrix(Math.Cos(turn), -Math.Sin(turn) * tip * 0.8, Math.Sin(turn), Math.Cos(turn) * tip, 0, 0);
-        const double rim = 0.55, boardW = KeyLayout.Width + rim * 2, boardH = KeyLayout.Height + rim * 2;
+        const double rim = 0.55;
+        var (capsW, capsH) = keys.Count == 0 ? (KeyLayout.Width, KeyLayout.Height) : Extent(keys[0]);
+        double boardW = capsW + rim * 2, boardH = capsH + rim * 2;
         var seen = Rect.Transform(new Rect(0, 0, boardW, boardH), desk);
-        double key = keys.Count == 0 ? 0 : Math.Max(2, Math.Min(Math.Min(w - broad - pad * (tower ? 2.4 : 2), tower ? broad * 1.2 : 620) / seen.Width, (h - pad * 2 - label) / seen.Height));
+        double least = Math.Max(seen.Width, 17); // a small keyboard doesn't get giant keys
+        double key = !aside ? 0 : Math.Max(2, Math.Min(Math.Min(w - broad - pad * (tower ? 2.4 : 2), tower ? broad * 1.2 : 620) / least, (h - pad * 2 - label) * (tower || desk0.Count == 0 ? 1 : 0.55) / seen.Height));
         double left = Math.Max(pad, (w - broad - seen.Width * key - (tower && key > 0 ? pad * 0.4 : 0)) / 2), top = Math.Max(pad * 0.7, (h - tall - label) / 2);
-        _model = tower ? new(new(left, top), tall) : null;
+        _model = tower ? new(new(left, top), tall, angled) : null;
         _thick = Math.Max(3, tall * 0.0105);
 
         if (_model is { } m)
@@ -131,31 +149,56 @@ public sealed class Stage : FrameworkElement
             Zone? Lit(Part part) => ports.FirstOrDefault(z => Setting(z).Parts?.Contains(part) == true) ?? spare;
             void Fan(Part part, double x, double y, double z, double r, int first = 0) =>
                 _spots.Add(new(Lit(part), Kind.Fan, NameOf(part), new(-r * m.Size, -r * m.Size, r * 2 * m.Size, r * 2 * m.Size)) { Part = part, First = first, Turn = m.FacingFront(x, y, z) });
-            Fan(Part.Rear, 0.05, 0.25, 0.25, 0.115);
-            Fan(Part.Cpu, 0.375, 0.3, 0.27, 0.125);
+            // Lights that share an edge are laid end to end along it.
+            void Along(List<Zone> row, Func<double, Point> at) { for (int i = 0; i < row.Count; i++) _spots.Add(new(row[i], Kind.Strip, row[i].Name, default) { Path = [at((i + 0.02) / row.Count), at((i + 0.98) / row.Count)] }); }
+            Along(boards, k => m.At(0.135, 0.13 + 0.26 * k, Model.Deep - 0.07));
+            if (_rig.RearFan) Fan(Part.Rear, 0.05, 0.25, 0.25, 0.115);
+            if (!_rig.Liquid) Fan(Part.Cpu, 0.375, 0.3, 0.27, 0.125);
+            else
+            {
+                const double r = 0.07;
+                _spots.Add(new(Lit(Part.Pump), Kind.Fan, NameOf(Part.Pump), new(-r * m.Size, -r * m.Size, r * 2 * m.Size, r * 2 * m.Size)) { Part = Part.Pump, Turn = m.FacingGlass(0.3, 0.3, Model.Deep - 0.14) });
+            }
+            if (TopFans) _spots.Add(new(Lit(Part.Top), Kind.Strip, NameOf(Part.Top), default) { Part = Part.Top, Path = [m.At(0.17, 0.105, 0.08), m.At(0.77, 0.105, 0.08)] });
+            double apart = Math.Min(0.05, 0.1 / Math.Max(1, sticks.Count - 1));
             for (int i = 0; i < sticks.Count; i++)
-                _spots.Add(new(sticks[i], Kind.Stick, sticks[i].Name, new(-0.012 * m.Size, -0.15 * m.Size, 0.024 * m.Size, 0.3 * m.Size)) { Turn = m.FacingGlass(0.515 + i * 0.05, 0.29, Model.Deep - 0.13) });
+                _spots.Add(new(sticks[i], Kind.Stick, sticks[i].Name, new(-0.012 * m.Size, -0.15 * m.Size, 0.024 * m.Size, 0.3 * m.Size)) { Turn = m.FacingGlass(0.515 + i * apart, 0.29, Model.Deep - 0.13) });
             // In the photo the lowest front fan and the top of the strip carry the first LEDs.
-            for (int i = 0; i < 3; i++) Fan(Part.Front, 0.855, 0.805 - i * 0.29, 0.235, 0.138, i);
+            for (int i = 0; i < _rig.FrontFans; i++) { var (y, r) = Recipe.FrontFan(i, _rig.FrontFans); Fan(Part.Front, 0.855, y, 0.235, r, i); }
+            Along(cards, k => m.At(0.07 + 0.55 * k, 0.545, 0.12));
             Point[] path = [m.At(0.895, 0.14, 0.02), m.At(0.895, 0.79, 0.02), m.At(0.85, 0.83, 0.02), m.At(0.05, 0.83, 0.02)];
-            _spots.Add(new(Lit(Part.Strip), Kind.Strip, "Light strip", default) { Part = Part.Strip, Path = path });
+            // Other people's cases only have a strip once a port is matched to one.
+            if (angled || ports.Any(z => Setting(z).Parts?.Contains(Part.Strip) == true)) _spots.Add(new(Lit(Part.Strip), Kind.Strip, "Light strip", default) { Part = Part.Strip, Path = path });
         }
         foreach (var k in keys)
         {
             var on = desk;
             // Sits level with the bottom of the case.
-            on.Translate(tower ? left + broad + pad * 0.4 : left, (tower ? top + tall - seen.Height * key : (h - seen.Height * key) / 2) - seen.Y * key - key * 0.7);
+            on.Translate(tower ? left + broad + pad * 0.4 : left, (tower ? top + tall - seen.Height * key : desk0.Count > 0 ? h - pad - label - seen.Height * key : (h - seen.Height * key) / 2) - seen.Y * key - key * 0.7);
             var r = new Rect(0, 0, boardW * key, boardH * key);
-            _spots.Add(new(k, Kind.Keys, k.Name, r) { Turn = on, Keys = k.Caps != null ? Real(k.Caps, Rect.Inflate(r, -rim * key, -rim * key)) : Caps(k.Points!, Rect.Inflate(r, -rim * key, -rim * key)) });
+            _spots.Add(new(k, Kind.Keys, k.Name, r) { Turn = on, Unit = key, Keys = k.Caps != null ? Real(k.Caps, Rect.Inflate(r, -rim * key, -rim * key), capsW, capsH) : Caps(k.Points!, Rect.Inflate(r, -rim * key, -rim * key)) });
+            // Logos and edge lights run along the front edge.
+            for (int i = 0; i < edges.Count; i++)
+            {
+                Point At(double t) => on.Transform(new Point((rim + capsW * t) * key, (boardH - rim * 0.45) * key));
+                _spots.Add(new(edges[i], Kind.Strip, edges[i].Name, default) { Desk = keys[0].Name, Path = [At((i + 0.05) / edges.Count), At((i + 0.95) / edges.Count)] });
+            }
+        }
+        if (desk0.Count > 0)
+        {
+            double under = keys.Count == 0 ? tower ? top + tall : h - pad - label : _spots.First(s => s.Kind == Kind.Keys).Seen.Top - 4;
+            double from = tower ? left + broad + pad * 1.5 : pad;
+            Lay(desk0, new Rect(from, pad, Math.Max(1, w - pad - from), Math.Max(1, under - pad)), desk, tower ? tall * 0.34 : 150);
         }
 
         using (var d = _still.RenderOpen())
         {
             var line = new Pen(Theme.Brush("CaseLine"), 1) { LineJoin = PenLineJoin.Round };
             if (_model != null) Still(d, _model, line);
+            foreach (var t in _things) Body(d, t.What, t.Turn, t.Size, line);
             foreach (var s in _spots)
             {
-                if (s.Kind == Kind.Strip) d.DrawGeometry(null, new Pen(Theme.Brush("Fan"), _thick + 4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, Run(s.Path));
+                if (s.Kind == Kind.Strip && s.Desk == null) d.DrawGeometry(null, new Pen(Theme.Brush("Fan"), _thick + 4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, Run(s.Path));
                 if (s.Kind != Kind.Keys) continue;
                 // The body of the keyboard: a slab with a front edge.
                 double lift = key * 0.7;
@@ -179,6 +222,98 @@ public sealed class Stage : FrameworkElement
         _grain = [.. Enumerable.Range(0, _pixels.Length).Select(_ => dice.NextSingle())];
         Marks();
         Draw();
+    }
+
+    /// <summary>The user's own keyboard keeps its room for the knob; others are as big as their keys.</summary>
+    static (double W, double H) Extent(Zone k) => k.Caps == null || k.Caps == KeyLayout.Keys ? (KeyLayout.Width, KeyLayout.Height) : (k.Caps.Max(c => c.X + c.W), k.Caps.Max(c => c.Y + c.H));
+
+    bool TopFans => _rig.Liquid || Engine!.Zones.Any(z => z.What == Thing.Port && Setting!(z).Parts?.Contains(Part.Top) == true);
+
+    /// <summary>Puts the mouse, headset and so on in rows in the free space.</summary>
+    void Lay(List<IGrouping<string, Zone>> things, Rect room, Matrix desk, double most)
+    {
+        const double words = 24;
+        int n = Math.Min(things.Count, 8), across = 1;
+        double Fits(int c) => Math.Min(room.Width / c, room.Height / Math.Ceiling(n / (double)c) - words);
+        for (int c = 2; c <= n; c++) if (Fits(c) > Fits(across)) across = c;
+        double size = Math.Min(Fits(across), most);
+        if (size < 34) return;
+        int rows = (n + across - 1) / across;
+        double wide = Math.Min(room.Width / across, size * 1.35), high = size + words, y0 = room.Y + (room.Height - rows * high) / 2;
+        for (int i = 0; i < n; i++)
+        {
+            int row = i / across, inRow = Math.Min(across, n - row * across);
+            var cell = new Rect(room.X + (room.Width - inRow * wide) / 2 + i % across * wide, y0 + row * high, wide, high);
+            var zones = things[i].ToList();
+            var what = zones[0].What;
+            var turn = what == Thing.Headset ? Matrix.Identity : desk;
+            turn.Translate(cell.X + wide / 2, cell.Y + size / 2);
+            string name = zones[0].DeviceName ?? zones[0].Name;
+            double u = size * 0.76;
+            _things.Add((what, name, turn, u, cell));
+            Point[] On(params (double X, double Y)[] p) => [.. p.Select(q => turn.Transform(new Point(q.X * u, q.Y * u)))];
+            void Light(Zone z, double from, double to, params (double, double)[] path) => _spots.Add(new(z, Kind.Strip, z.Name, default) { Desk = name, Slice = (from, to), Path = On(path) });
+            for (int k = 0; k < zones.Count; k++)
+            {
+                var z = zones[k];
+                int leds = z.MaxLeds;
+                double y = (k - (zones.Count - 1) / 2.0) * 0.17;
+                if (what == Thing.Mouse && leds <= 3 && k == 0) Light(z, 0, 1, (0, -0.33), (0, -0.2));
+                else if (what == Thing.Mouse && leds <= 3) Light(z, 0, 1, (-0.06, 0.1 + 0.13 * k), (0.06, 0.1 + 0.13 * k));
+                else if (what == Thing.Mouse) Light(z, 0, 1, Round(0.4, 0.8, 0.18));
+                else if (what == Thing.Mat) Light(z, (double)0, 1, Round(1.12 - k * 0.14, 0.78 - k * 0.14, 0.07));
+                else if (what == Thing.Headset && k == 0) { Light(z, 0, 0.5, (-0.36, 0.06), (-0.36, 0.32)); Light(z, 0.5, 1, (0.36, 0.06), (0.36, 0.32)); }
+                else if (what == Thing.Headset) Light(z, 0, 1, (-0.12, -0.36), (0, -0.375), (0.12, -0.36));
+                else if (leds > 6 && k == 0) Light(z, 0, 1, Round(0.6, 0.6, 0.12));
+                else Light(z, 0, 1, (-0.17, y), (0.17, y));
+            }
+        }
+    }
+
+    /// <summary>Once round a rounded box, from the top left.</summary>
+    static (double, double)[] Round(double w, double h, double r) =>
+        [.. from corner in Enumerable.Range(0, 5) // the last closes it
+            from step in Enumerable.Range(0, corner == 4 ? 1 : 5)
+            let a = (corner + step / 4.0 - 2) * Math.PI / 2
+            select ((corner % 4 is 1 or 2 ? 1 : -1) * (w / 2 - r) + Math.Cos(a) * r, (corner is 2 or 3 ? 1 : -1) * (h / 2 - r) + Math.Sin(a) * r)];
+
+    /// <summary>The body of something on the desk.</summary>
+    static void Body(DrawingContext d, Thing what, Matrix turn, double u, Pen line)
+    {
+        Brush top = Theme.Brush("Fan"), side = Theme.Brush("Case");
+        if (what == Thing.Headset)
+        {
+            d.PushTransform(new MatrixTransform(turn));
+            var band = new StreamGeometry();
+            using (var x = band.Open()) { x.BeginFigure(new(-0.36 * u, 0.08 * u), false, false); x.ArcTo(new(0.36 * u, 0.08 * u), new(0.38 * u, 0.44 * u), 0, true, SweepDirection.Clockwise, true, true); }
+            band.Freeze();
+            d.DrawGeometry(null, new Pen(Theme.Brush("CaseLine"), u * 0.09 + 2), band);
+            d.DrawGeometry(null, new Pen(top, u * 0.09), band);
+            foreach (int s in new[] { -1, 1 })
+            {
+                d.DrawRoundedRectangle(side, line, new(s * 0.27 * u - 0.05 * u, 0.0, 0.1 * u, 0.38 * u), u * 0.05, u * 0.05); // cushion
+                d.DrawRoundedRectangle(top, line, new(s * 0.37 * u - 0.085 * u, -0.04 * u, 0.17 * u, 0.46 * u), u * 0.08, u * 0.08);
+            }
+            d.Pop();
+            return;
+        }
+        var (w, h, r, tall) = what switch { Thing.Mouse => (0.5, 0.9, 0.24, 0.13), Thing.Mat => (1.24, 0.9, 0.1, 0.025), _ => (0.74, 0.74, 0.16, 0.12) };
+        var box = new Rect(-w / 2 * u, -h / 2 * u, w * u, h * u);
+        int deep = Math.Max(1, (int)(tall * u));
+        for (int i = deep; i >= 0; i--)
+        {
+            d.PushTransform(new TranslateTransform(0, i));
+            d.PushTransform(new MatrixTransform(turn));
+            d.DrawRoundedRectangle(i == 0 ? top : side, i == 0 || i == deep ? line : null, box, r * u, r * u);
+            if (i == 0 && what == Thing.Mouse)
+            {
+                d.DrawLine(line, new(0, -h / 2 * u), new(0, -0.1 * u));
+                d.DrawLine(line, new(-w / 2 * u, -0.08 * u), new(w / 2 * u, -0.08 * u));
+                d.DrawRoundedRectangle(side, line, new(-0.045 * u, -0.36 * u, 0.09 * u, 0.19 * u), 0.04 * u, 0.04 * u);
+            }
+            d.Pop();
+            d.Pop();
+        }
     }
 
     static Geometry Run(Point[] path)
@@ -224,18 +359,43 @@ public sealed class Stage : FrameworkElement
                 d.Pop();
             }
         }
-        Frame(Part.Rear, 0.05, 0.25, 0.25, 0.12);
-        // Tower cooler: a stack of fins with its fan on the front.
-        m.Block(d, light, solid, dark, line, 0.235, 0.33, 0.165, 0.435, 0.14, 0.4);
-        for (int i = 1; i < 14; i++) d.DrawLine(line, m.At(0.235, 0.165 + i * 0.0193, 0.14), m.At(0.33, 0.165 + i * 0.0193, 0.14));
-        Frame(Part.Cpu, 0.375, 0.3, 0.27, 0.13);
-        for (int i = 0; i < _spots.Count(s => s.Kind == Kind.Stick); i++) m.Block(d, light, solid, dark, line, 0.503 + i * 0.05, 0.527 + i * 0.05, 0.14, 0.44, W - 0.13, W - 0.01);
+        if (_rig.RearFan) Frame(Part.Rear, 0.05, 0.25, 0.25, 0.12);
+        if (TopFans)
+        {
+            m.Block(d, light, solid, dark, line, 0.14, 0.8, 0.015, _rig.Liquid ? 0.055 : 0.02, 0.08, W - 0.1); // radiator
+            m.Block(d, light, dark, dark, line, 0.14, 0.8, _rig.Liquid ? 0.055 : 0.02, 0.12, 0.08, W - 0.1);    // the fans under it
+            int fans = 2;
+            for (int i = 1; i < fans; i++) d.DrawLine(line, m.At(0.14 + 0.66 * i / fans, 0.055, 0.08), m.At(0.14 + 0.66 * i / fans, 0.12, 0.08));
+        }
+        if (_rig.Liquid)
+        {
+            // Two hoses from the radiator down to the pump on the processor.
+            foreach (double off in new[] { 0.0, 0.04 })
+            {
+                var hose = new StreamGeometry();
+                using (var x = hose.Open()) { x.BeginFigure(m.At(0.7, 0.1, W - 0.16), false, false); x.BezierTo(m.At(0.72 - off, 0.34 + off, W - 0.2), m.At(0.52, 0.42 + off, W - 0.17), m.At(0.34, 0.31 + off, W - 0.1), true, true); }
+                hose.Freeze();
+                d.DrawGeometry(null, new Pen(line.Brush, m.Size * 0.022 + 2), hose);
+                d.DrawGeometry(null, new Pen(solid, m.Size * 0.022), hose);
+            }
+            m.Block(d, light, dark, solid, line, 0.225, 0.375, 0.225, 0.375, W - 0.14, W - 0.01);
+        }
+        else
+        {
+            // Tower cooler: a stack of fins with its fan on the front.
+            m.Block(d, light, solid, dark, line, 0.235, 0.33, 0.165, 0.435, 0.14, 0.4);
+            for (int i = 1; i < 14; i++) d.DrawLine(line, m.At(0.235, 0.165 + i * 0.0193, 0.14), m.At(0.33, 0.165 + i * 0.0193, 0.14));
+            Frame(Part.Cpu, 0.375, 0.3, 0.27, 0.13);
+        }
+        int sticks = _spots.Count(s => s.Kind == Kind.Stick);
+        double apart = Math.Min(0.05, 0.1 / Math.Max(1, sticks - 1));
+        for (int i = 0; i < sticks; i++) m.Block(d, light, solid, dark, line, 0.503 + i * apart, 0.527 + i * apart, 0.14, 0.44, W - 0.13, W - 0.01);
         // Graphics card, lying flat across the case, with the edge of its cooler towards the glass.
         m.Block(d, light, solid, dark, line, 0.05, 0.64, 0.5, 0.575, 0.12, W - 0.01);
         d.DrawLine(line, m.At(0.07, 0.522, 0.12), m.At(0.62, 0.522, 0.12));
         // The shroud over the power supply, which the strip runs along.
         m.Block(d, dark, inside, dark, line, 0, L, 0.84, 1, 0.005, W);
-        for (int i = 2; i >= 0; i--) { double y = 0.805 - i * 0.29; Frame(Part.Front, 0.855, y, 0.235, 0.143); }
+        for (int i = _rig.FrontFans - 1; i >= 0; i--) { var (y, r) = Recipe.FrontFan(i, _rig.FrontFans); Frame(Part.Front, 0.855, y, 0.235, r + 0.005); }
         m.Face(d, solid, line, (0, 0, 0), (L, 0, 0), (L, 0, W), (0, 0, W)); // top of the case
         for (int i = 0; i < 9; i++) d.DrawLine(line, m.At(0.18 + i * 0.065, 0, 0.09), m.At(0.18 + i * 0.065, 0, W - 0.09));
     }
@@ -250,16 +410,24 @@ public sealed class Stage : FrameworkElement
         // Mesh: mostly solid, but the fans behind it glow through.
         var weave = new DrawingBrush(new GeometryDrawing(See(Theme.Get("Case"), 0.55), null, new GeometryGroup { Children = { new EllipseGeometry(new(1.25, 1.25), 0.75, 0.75), new EllipseGeometry(new(3.75, 3.75), 0.75, 0.75) } })) { TileMode = TileMode.Tile, Viewport = new(0, 0, 5, 5), ViewportUnits = BrushMappingMode.Absolute, Viewbox = new(0, 0, 5, 5), ViewboxUnits = BrushMappingMode.Absolute };
         weave.Freeze();
+        bool angled = _rig.Case == CaseStyle.Angled;
         (double, double, double)[] upper = [(L, 0, 0), (L, 0, W), (fx, fy, fz), (nx, ny, nz)], lower = [(L, 1, 0), (L, 1, W), (fx, fy, fz), (nx, ny, nz)];
         var edge = new Pen(Theme.Brush("CaseLine"), 1.5) { LineJoin = PenLineJoin.Round };
-        foreach (var (face, k) in new[] { (upper, 0.5), (lower, 0.62) })
+        (double, double, double)[] front = [(L, 0, 0), (L, 0, W), (L, 1, W), (L, 1, 0)];
+        if (_rig.Case == CaseStyle.Glass)
+        {
+            m.Face(d, See(Colors.White, Theme.Dark ? 0.02 : 0.14), edge, front);
+            m.Face(d, See(Colors.White, Theme.Dark ? 0.03 : 0.2), null, (L, 0, 0.1), (L, 0, 0.22), (L, 1, 0.12), (L, 1, 0));
+        }
+        else foreach (var (face, k) in angled ? new[] { (upper, 0.5), (lower, 0.62) } : [(front, 0.42)])
         {
             m.Face(d, See(Theme.Get("Fan"), k), null, face);
             m.Face(d, weave, edge, face);
         }
         // The frame along the slanted glass.
         var bar = new Pen(Shade("Fan", "Blade", 0.6), Math.Max(2.5, m.Size * 0.015)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        d.DrawGeometry(null, bar, Run([m.At(L, 0.005, 0.01), m.At(nx, ny, nz), m.At(L, 0.995, 0.01)]));
+        if (angled) d.DrawGeometry(null, bar, Run([m.At(L, 0.005, 0.01), m.At(nx, ny, nz), m.At(L, 0.995, 0.01)]));
+        else d.DrawGeometry(null, bar, Model.Outline(m.At(L, 0.008, 0.012), m.At(L, 0.008, W - 0.012), m.At(L, 0.992, W - 0.012), m.At(L, 0.992, 0.012)));
         // Shine across the side glass.
         m.Face(d, See(Colors.White, Theme.Dark ? 0.03 : 0.22), null, (0.1, 0, 0), (0.34, 0, 0), (0.12, 1, 0), (0, 1, 0), (0, 0.45, 0));
         m.Face(d, See(Colors.White, Theme.Dark ? 0.022 : 0.16), null, (0.42, 0, 0), (0.48, 0, 0), (0.26, 1, 0), (0.2, 1, 0));
@@ -284,9 +452,9 @@ public sealed class Stage : FrameworkElement
         return g;
     }
 
-    static Rect[] Real(IReadOnlyList<KeyCap> caps, Rect area)
+    static Rect[] Real(IReadOnlyList<KeyCap> caps, Rect area, double wide, double high)
     {
-        double u = Math.Min(area.Width / KeyLayout.Width, area.Height / KeyLayout.Height), x = area.X + (area.Width - u * KeyLayout.Width) / 2, y = area.Y + (area.Height - u * KeyLayout.Height) / 2;
+        double u = Math.Min(area.Width / wide, area.Height / high), x = area.X + (area.Width - u * wide) / 2, y = area.Y + (area.Height - u * high) / 2;
         return [.. caps.Select(k => new Rect(x + k.X * u, y + k.Y * u, k.W * u, k.H * u))];
     }
 
@@ -320,7 +488,7 @@ public sealed class Stage : FrameworkElement
         foreach (var s in _spots.Where(s => s.Kind == Kind.Keys && s.Zone!.Caps != null))
         {
             // These caps are solid, so the light only shows around them, as it does on the desk.
-            double u = s.Keys[0].Width, edge = Math.Max(1.4, u * 0.12);
+            double u = s.Zone!.Caps == KeyLayout.Keys ? s.Keys[0].Width : s.Unit, edge = Math.Max(1.4, u * 0.12);
             Brush B(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
             // Straight up on screen, in the keyboard's own flat measure.
             var back = s.Turn;
@@ -337,7 +505,7 @@ public sealed class Stage : FrameworkElement
             }
             // The knob, in the corner that has no key.
             var knob = new Point(s.Keys[0].X + 18.75 * u, s.Keys[0].Y + 0.5 * u);
-            for (int n = 0; n <= 6; n++) d.DrawEllipse(n < 6 ? Theme.Brush("Case") : Theme.Brush("Blade"), n is 0 or 6 ? new Pen(Theme.Brush("Edge"), 0.8) : null, knob + up * (n / 3.0), u * 0.42, u * 0.42);
+            if (s.Zone!.Caps == KeyLayout.Keys) for (int n = 0; n <= 6; n++) d.DrawEllipse(n < 6 ? Theme.Brush("Case") : Theme.Brush("Blade"), n is 0 or 6 ? new Pen(Theme.Brush("Edge"), 0.8) : null, knob + up * (n / 3.0), u * 0.42, u * 0.42);
             d.Pop();
         }
         foreach (var s in _spots.Where(s => s.Kind == Kind.Keys && s.Zone!.Caps == null))
@@ -375,7 +543,7 @@ public sealed class Stage : FrameworkElement
         foreach (var s in picked) Outline(s, chosen);
 
         // One caption under the case, for whatever is pointed at or being set up.
-        string Says(Spot s) => s.Part == null ? s.Name : !Matched(s) ? s.Zone == null ? $"{s.Name}: not on any port" : $"{s.Name}: click to match its port" : $"{s.Name}: {s.Zone!.Name.ToLowerInvariant()}";
+        string Says(Spot s) => s.Part == null ? s.Zone?.DeviceName ?? s.Name : !Matched(s) ? s.Zone == null ? $"{s.Name}: not on any port" : $"{s.Name}: click to match its port" : $"{s.Name}: {(s.Zone!.OptIn ? s.Zone.Name : s.Zone.Name.ToLowerInvariant())}";
         void Caption(string text, double middle, double y, bool strong)
         {
             var t = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Bahnschrift"), 13, Theme.Brush(strong ? "Ink" : "Muted"), dpi);
@@ -384,10 +552,16 @@ public sealed class Stage : FrameworkElement
         if (_model != null)
         {
             var b = _model.Bounds;
-            string text = under.FirstOrDefault(s => s.Kind != Kind.Keys) is { } u ? Says(u) : string.Join(", ", picked.Where(s => s.Kind != Kind.Keys).Select(Says).Distinct());
+            string text = under.FirstOrDefault(s => s.Kind != Kind.Keys && s.Desk == null) is { } u ? Says(u) : string.Join(", ", picked.Where(s => s.Kind != Kind.Keys && s.Desk == null).Select(Says).Distinct());
             Caption(Guiding ? "This fills in as you match each port" : text != "" ? text : _spots.Any(s => s.Part != null && s.Zone != null && !Matched(s)) ? "Click a fan to match its port" : "Your PC", b.X + b.Width * 0.5, b.Bottom + 8, text != "");
         }
-        foreach (var s in _spots.Where(s => s.Kind == Kind.Keys)) Caption(s.Name, Mid(s.Seen).X, _model != null ? _model.Bounds.Bottom + 8 : s.Seen.Bottom + 14, picked.Contains(s) || under.Contains(s));
+        foreach (var s in _spots.Where(s => s.Kind == Kind.Keys)) Caption(under.Concat(picked).FirstOrDefault(o => o.Desk == s.Name)?.Name ?? s.Zone!.DeviceName ?? s.Name, Mid(s.Seen).X, _model != null ? _model.Bounds.Bottom + 8 : s.Seen.Bottom + 14, picked.Contains(s) || under.Contains(s));
+        foreach (var t in _things)
+        {
+            var one = under.Concat(picked).FirstOrDefault(s => s.Desk == t.Name);
+            var words = new FormattedText(one?.Name ?? t.Name, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Bahnschrift"), 12, Theme.Brush(one != null ? "Ink" : "Muted"), dpi) { MaxTextWidth = Math.Max(20, t.Cell.Width - 10), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center };
+            d.DrawText(words, new(t.Cell.X + 5, t.Cell.Bottom - 19));
+        }
     }
 
     /// <summary>How a lit LED looks on screen: even a dim one keeps its colour, as it does to the eye.</summary>
@@ -496,13 +670,16 @@ public sealed class Stage : FrameworkElement
                 d.Pop();
                 continue;
             }
-            int count = s.Kind == Kind.Strip && s.Zone != null ? Math.Min(leds.Length, Math.Max(2, Setting!(s.Zone).Leds)) : leds.Length;
+            if (s.Slice != (0, 1)) leds = leds[(int)(leds.Length * s.Slice.From)..Math.Max((int)(leds.Length * s.Slice.From) + (leds.Length > 0 ? 1 : 0), (int)(leds.Length * s.Slice.To))];
+            int count = s.Kind == Kind.Strip && s.Zone is { What: Thing.Port } ? Math.Min(leds.Length, Math.Max(2, Setting!(s.Zone).Leds)) : leds.Length;
             double total = s.Kind == Kind.Strip ? Enumerable.Range(1, s.Path.Length - 1).Sum(i => (s.Path[i] - s.Path[i - 1]).Length) : 0;
             if (count == 0 && s.Kind == Kind.Strip) (leds, count) = ([Rgb.Black], 1);
+            var lights = s.Zone?.CapLeds; // set when several keys share an LED
+            if (s.Kind == Kind.Keys && lights != null) count = count == 0 ? 0 : lights.Count;
             d.PushTransform(new MatrixTransform(s.Turn));
             for (int i = 0; i < count; i++)
             {
-                var (seen, k) = See(leds[i], unlit);
+                var (seen, k) = See(leds[lights != null && s.Kind == Kind.Keys ? Math.Min(lights[i], leds.Length - 1) : i], unlit);
                 var paint = Paint(seen);
                 if (s.Kind == Kind.Strip)
                 {

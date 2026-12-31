@@ -189,6 +189,9 @@ public sealed record Scene(Effect Effect, Rgb Color, double Brightness, double S
     static double Frac(double x) => x - Math.Floor(x);
 }
 
+/// <summary>What sort of thing a zone lights. A port is anything in the case that can be matched to fans or strips.</summary>
+public enum Thing { Port, Ram, Keyboard, Gpu, Board, Mouse, Mat, Headset, Other }
+
 /// <summary>A run of LEDs on a device that is lit as one strip.</summary>
 public sealed record Zone(string Id, string Name, string Detail, int DefaultLeds, int MaxLeds)
 {
@@ -199,6 +202,20 @@ public sealed record Zone(string Id, string Name, string Detail, int DefaultLeds
     public IReadOnlyList<(double X, double Y)>? Points { get; init; }
     /// <summary>Exact key positions, where known.</summary>
     public IReadOnlyList<KeyCap>? Caps { get; init; }
+    /// <summary>Which LED lights each key, when they aren't one to one.</summary>
+    public IReadOnlyList<int>? CapLeds { get; init; }
+    public Thing What { get; init; }
+    /// <summary>Left completely alone until the user switches it on.</summary>
+    public bool OptIn { get; init; }
+    /// <summary>The device this is part of, when a device has several zones.</summary>
+    public string? Device { get; init; }
+    public string? DeviceName { get; init; }
+    /// <summary>Which of several alike devices this is, from 0.</summary>
+    public int Nth { get; init; }
+    /// <summary>What this most likely lights, going by its name.</summary>
+    public Part? Likely { get; init; }
+    /// <summary>Start of the ids of lights that are this same hardware, reached another way.</summary>
+    public string? Twin { get; init; }
 }
 
 public interface ILightDevice : IDisposable
@@ -207,4 +224,8 @@ public interface ILightDevice : IDisposable
     /// <summary>Shortest useful time between frames.</summary>
     int MinFrameMs { get; }
     void Send(Zone zone, Rgb[] leds);
+    /// <summary>Called after every zone that changed has been sent.</summary>
+    void EndFrame() { }
+    /// <summary>A zone that is only used on request was switched off.</summary>
+    void Release(Zone zone) { }
 }

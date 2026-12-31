@@ -125,6 +125,7 @@ public partial class MainWindow : Window
         for (int i = 0; i < _tabs.Length; i++) { int at = i; _tabs[i].Click += (_, _) => OpenTab(at); }
         OpenTab(0);
         SetUpSensors();
+        SetUpReport();
         foreach (var (choice, name) in new[] { (ThemeChoice.Windows, "Automatic"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
         {
             var b = new ToggleButton { Content = name, Tag = choice, Style = (Style)FindResource("Segment"), ToolTip = choice == ThemeChoice.Windows ? "Follows the light or dark setting in Windows" : null };
@@ -147,7 +148,28 @@ public partial class MainWindow : Window
             Max.ToolTip = full ? "Restore" : "Maximise";
             System.Windows.Automation.AutomationProperties.SetName(Max, (string)Max.ToolTip);
         };
-        (View.Engine, View.Setting) = (_engine, _s.For);
+        (View.Engine, View.Setting, View.Fitted) = (_engine, _s.For, () => _s.Rig(_engine.Zones));
+        void Choose<T>(Panel into, params (T Value, string Name)[] all)
+        {
+            foreach (var (value, name) in all)
+            {
+                var b = new ToggleButton { Content = name, Tag = value, Style = (Style)FindResource("Segment") };
+                b.Click += (_, _) =>
+                {
+                    switch (value) { case CaseStyle c: _s.Case = c; break; case int n: _s.FrontFans = n; break; case bool wet: _s.LiquidCooler = wet; break; }
+                    ShowRig(); View.Rebuild(); Changed();
+                };
+                into.Children.Add(b);
+            }
+        }
+        Choose(Cases, (CaseStyle.Mesh, "Mesh front"), (CaseStyle.Glass, "Glass front"), (CaseStyle.Angled, "Angled"));
+        Choose(FrontCount, (0, "0"), (1, "1"), (2, "2"), (3, "3"));
+        Choose(Coolers, (false, "Air"), (true, "Liquid"));
+        foreach (var (panel, what) in new[] { ((Panel)FrontCount, "front fans"), (Coolers, "cooler") }) foreach (ToggleButton b in panel.Children) System.Windows.Automation.AutomationProperties.SetName(b, $"{b.Content} {what}");
+        RearFan.Click += (_, _) => { _s.RearFan = RearFan.IsChecked == true; ShowRig(); View.Rebuild(); Changed(); };
+        UseOrgb.Click += (_, _) => { _s.OpenRgb = UseOrgb.IsChecked == true; if (!_s.OpenRgb) _engine.Drop("OpenRGB"); ShowOrgb(); ShowLights(); Changed(); };
+        OrgbGet.Click += (_, _) => { if (!_demo) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://openrgb.org") { UseShellExecute = true })?.Dispose(); };
+        FoundAll.Click += (_, _) => { foreach (var z in _engine.Zones.Where(z => z.OptIn)) _s.For(z).On = true; Changed(); View.Rebuild(); ShowLights(); };
         View.Picked += id =>
         {
             if (_guide != null) return; // the picture shows progress while the guide runs
@@ -168,27 +190,59 @@ public partial class MainWindow : Window
 
         _frame.Tick += (_, _) => Preview();
         _save.Tick += (_, _) => { _save.Stop(); if (!_demo) _s.Save(); };
-        _asus.Tick += (_, _) => ShowAsus();
+        _asus.Tick += (_, _) => { ShowAsus(); if (NoLights.IsVisible) ShowLights(); };
         IsVisibleChanged += (_, _) => { _frame.IsEnabled = _asus.IsEnabled = IsVisible; if (IsVisible) ShowAsus(); else { EndTest(); EndGuide(); } };
-        _engine.DevicesChanged += () => Dispatcher.BeginInvoke(() => { ShowLights(); View.Rebuild(); });
+        _engine.DevicesChanged += () => Dispatcher.BeginInvoke(() => { ShowRig(); ShowOrgb(); ShowLights(); View.Rebuild(); });
 
         if (!demo)
         {
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Open Afterglow", null, (_, _) => Reveal());
             menu.Items.Add("Turn lights off", null, (_, _) => Apply(_s.Scene with { Effect = Fx.Off }));
+            menu.Items.Add("Report a problem", null, (_, _) => { Reveal(); OpenReport(); });
             menu.Items.Add("Quit", null, (_, _) => Exit());
             _tray = new() { Text = "Afterglow", Visible = true, ContextMenuStrip = menu, Icon = MakeIcon() };
             _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Reveal(); };
         }
         Apply(_s.Scene);
         ShowPresets();
+        ShowRig();
+        ShowOrgb();
         ShowLights();
+    }
+
+    /// <summary>What the picture shows of the case, and which parts the guide can offer.</summary>
+    void ShowRig()
+    {
+        var rig = _s.Rig(_engine.Zones);
+        _engine.FrontFans = Math.Max(1, rig.FrontFans);
+        foreach (ToggleButton b in Cases.Children) b.IsChecked = (CaseStyle)b.Tag == rig.Case;
+        foreach (ToggleButton b in FrontCount.Children) b.IsChecked = (int)b.Tag == rig.FrontFans;
+        foreach (ToggleButton b in Coolers.Children) b.IsChecked = (bool)b.Tag == rig.Liquid;
+        RearFan.IsChecked = rig.RearFan;
+        foreach (ToggleButton b in GuideParts.Children)
+        {
+            bool here = (Part)b.Tag switch { Part.Front => rig.FrontFans > 0, Part.Rear => rig.RearFan, Part.Cpu => !rig.Liquid, Part.Pump => rig.Liquid, Part.Top => rig.Liquid || rig.Case != CaseStyle.Angled, _ => true };
+            b.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    void ShowOrgb()
+    {
+        UseOrgb.IsChecked = _s.OpenRgb;
+        var it = _demo ? null : OpenRgb.Current;
+        int found = _engine.Zones.Where(z => z.OptIn).Select(z => z.Device).Distinct().Count();
+        bool here = it != null || found > 0;
+        OrgbGet.Visibility = _s.OpenRgb && !here ? Visibility.Visible : Visibility.Collapsed;
+        OrgbText.Text = !_s.OpenRgb ? "Afterglow only controls the devices it knows by itself."
+            : !here ? "OpenRGB is a separate free program that knows hundreds of keyboards, mice, graphics cards and more. Read its warnings before you use it. Then open it, go to its SDK Server page and press Start Server. Afterglow finds it within a few seconds."
+            : (found switch { 0 => "Connected. It has no lights to add.", 1 => "Connected. It adds 1 device; see the Lights page.", _ => $"Connected. It adds {found} devices; see the Lights page." })
+              + (it is { CannotAnimate.Count: > 0 } ? $"\n\nLeft out, because they can't change colour smoothly: {string.Join(", ", it.CannotAnimate)}." : "");
     }
 
     void StartGuide()
     {
-        var ports = _engine.Zones.Where(z => !z.Fixed).OrderBy(z => z.Id, StringComparer.Ordinal).ToList();
+        var ports = _engine.Zones.Where(z => z.What == Thing.Port).OrderBy(z => z.Id, StringComparer.Ordinal).ToList();
         if (ports.Count == 0) return;
         View.Selected = null;
         OpenTab(1);
@@ -212,12 +266,12 @@ public partial class MainWindow : Window
         Blink();
     }
 
-    void ShowGuideNext() => GuideNext.Content = !GuideParts.Children.OfType<ToggleButton>().Any(b => b.IsChecked == true) ? "Nothing blinks" : _guideAt == _guide!.Count - 1 ? "Finish" : "Next";
+    void ShowGuideNext() => GuideNext.Content = !GuideParts.Children.OfType<ToggleButton>().Any(b => b.IsChecked == true && b.Visibility == Visibility.Visible) ? "Nothing blinks" : _guideAt == _guide!.Count - 1 ? "Finish" : "Next";
 
     void GuideAnswer()
     {
         var z = _guide![_guideAt];
-        var parts = GuideParts.Children.OfType<ToggleButton>().Where(b => b.IsChecked == true).Select(b => (Part)b.Tag).ToList();
+        var parts = GuideParts.Children.OfType<ToggleButton>().Where(b => b.IsChecked == true && b.Visibility == Visibility.Visible).Select(b => (Part)b.Tag).ToList();
         foreach (var other in _guide.Where(o => o.Id != z.Id)) if (_s.For(other).Parts is { } had) _s.For(other).Parts = [.. had.Except(parts)]; // one port each
         _s.For(z).Parts = parts;
         _s.For(z).On = parts.Count > 0; // nothing plugged in, so nothing to send
@@ -498,13 +552,18 @@ public partial class MainWindow : Window
         Lights.Children.Clear();
         var zones = _engine.Zones;
         if (_testing != null && zones.All(z => z.Id != _testing.Id)) EndTest();
+        NoLights.Text = _engine.Seconds < 6 ? "Looking for lights…" : _s.OpenRgb ? "No lights found yet. Afterglow controls some devices by itself and hundreds more through the free OpenRGB program. See More devices in Settings." : "No lights found. Turn on OpenRGB in Settings to look for more devices.";
         NoLights.Visibility = zones.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_guide != null && _guide.Any(g => zones.All(z => z.Id != g.Id))) { EndGuide(); return; } // a port went away; this comes back here
-        bool guide = _guide != null, matched = zones.Where(z => !z.Fixed).All(z => _s.For(z).Parts != null);
+        bool guide = _guide != null, matched = zones.Where(z => z.What == Thing.Port).All(z => _s.For(z).Parts != null);
         GuideCard.Visibility = guide ? Visibility.Visible : Visibility.Collapsed;
-        GuideStart.Visibility = guide || zones.All(z => z.Fixed) ? Visibility.Collapsed : Visibility.Visible;
+        var added = zones.Where(z => z.OptIn).ToList();
+        FoundCard.Visibility = !guide && added.Count > 0 && added.All(z => !_s.For(z).On) ? Visibility.Visible : Visibility.Collapsed;
+        FoundTitle.Text = added.Count == 1 ? "1 light found through OpenRGB" : $"{added.Count} lights found through OpenRGB";
+        GuideStart.Visibility = guide || zones.All(z => z.What != Thing.Port) ? Visibility.Collapsed : Visibility.Visible;
         GuideStart.Content = matched ? "Match ports to fans again" : "Match ports to your fans";
         Lights.Visibility = guide ? Visibility.Collapsed : Visibility.Visible;
+        LightsReport.Visibility = guide ? Visibility.Collapsed : Visibility.Visible;
         LightsHelp.Visibility = guide || zones.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var z in zones)
         {
@@ -514,12 +573,12 @@ public partial class MainWindow : Window
             var top = new DockPanel();
             var on = new CheckBox { IsChecked = set.On, VerticalAlignment = VerticalAlignment.Center };
             System.Windows.Automation.AutomationProperties.SetName(on, $"{z.Name} on");
-            on.Click += (_, _) => { set.On = on.IsChecked == true; View.Selected = View.Selected; Changed(); };
+            on.Click += (_, _) => { set.On = on.IsChecked == true; if (z.OptIn) { View.Rebuild(); if ((FoundCard.Visibility == Visibility.Visible) == zones.Any(o => o.OptIn && _s.For(o).On)) ShowLights(); } else View.Selected = View.Selected; Changed(); };
             DockPanel.SetDock(on, Dock.Right);
             top.Children.Add(on);
             var words = new StackPanel();
             words.Children.Add(new TextBlock { Text = z.Name, FontWeight = open ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
-            words.Children.Add(new TextBlock { Text = set.Parts == null ? z.Detail : set.Parts.Count == 0 ? "Nothing plugged in" : string.Join(", ", set.Parts.Select((p, i) => i == 0 ? Stage.NameOf(p) : Stage.NameOf(p).Replace("Front", "front").Replace("Rear", "rear").Replace("Light", "light"))), Style = (Style)FindResource("Quiet") });
+            words.Children.Add(new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Text = set.Parts == null ? z.Detail : (z.OptIn ? z.DeviceName + ": " : "") + (set.Parts.Count == 0 ? "Nothing plugged in" : string.Join(", ", set.Parts.Select((p, i) => i == 0 ? Stage.NameOf(p) : Stage.NameOf(p).Replace("Front", "front").Replace("Rear", "rear").Replace("Light", "light")))), Style = (Style)FindResource("Quiet") });
             var pick = new Button { Content = words, HorizontalContentAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(8, 5, 8, 6), Margin = new(-8, 0, 8, 0) };
             System.Windows.Automation.AutomationProperties.SetName(pick, $"Set up {z.Name}");
             pick.Click += (_, _) => { if (open) { EndTest(); View.Selected = null; ShowLights(); } else Pick(z.Id); };
@@ -681,11 +740,11 @@ public partial class MainWindow : Window
         for (int i = 0; i < ports.Count; i++)
         {
             Must($"guide asks about port {i}", _guideAt == i && GuideTitle.Text.StartsWith(ports[i].Name));
-            foreach (ToggleButton b in GuideParts.Children) if ((int)(Part)b.Tag == i) Click(b);
+            foreach (ToggleButton b in GuideParts.Children) if ((int)(Part)b.Tag == i && b.IsVisible) Click(b);
             Click(GuideNext);
         }
         Must("guide ends", _guide == null && Lights.IsVisible);
-        Must("guide saves", ports.Take(4).Select((z, i) => _s.For(z).Parts is [var p] && (int)p == i && _s.For(z).On).All(ok => ok) && ports.Skip(4).All(z => _s.For(z) is { On: false, Parts.Count: 0 }));
+        if (ports.Count >= 4 && !_engine.Zones.Any(z => z.OptIn)) Must("guide saves", ports.Take(4).Select((z, i) => _s.For(z).Parts is [var p] && (int)p == i && _s.For(z).On).All(ok => ok) && ports.Skip(4).All(z => _s.For(z) is { On: false, Parts.Count: 0 }));
         StartGuide(); Click(GuideStop); Must("guide stops", _guide == null && _s.For(ports[0]).Parts!.Count == 1);
         var first = _engine.Zones[0]; Move(first.Id, 1); Must("move down", _engine.Zones[1].Id == first.Id);
         int looks = _s.Presets.Count; PresetName.Text = "Check"; Click(SavePreset); Must("save look", _s.Presets.Count == looks + 1 && Presets.Children.Count == looks + 1);
@@ -715,6 +774,24 @@ public partial class MainWindow : Window
         ShowReadings([new("t1", "CPU", false, 40), new("f3", "Chassis fan 3", true, 900), new("f1", "CPU fan", true, 700)], 121); Must("readings come and go", Temps.Children.Count == 1 && Fans.Children.Count == 2);
         Sense.IsChecked = false; _demoSensors = false; ShowSensors(); UpdateLayout(); Must("sensors off", SensorsOff.IsVisible && !SensorsLive.IsVisible);
         Click(SensorsAdd); Must("sensors back on", SensorsLive.IsVisible && Sense.IsChecked == true);
+        Click(TabSettings);
+        foreach (ToggleButton b in Cases.Children) { Click(b); Must($"case {b.Content}", _s.Case == (CaseStyle)b.Tag && b.IsChecked == true); }
+        foreach (ToggleButton b in FrontCount.Children) { Click(b); Must($"{b.Content} front fans", _s.FrontFans == (int)b.Tag && b.IsChecked == true); }
+        Click((ToggleButton)Coolers.Children[1]); Must("liquid cooler", _s.LiquidCooler == true && GuideParts.Children.OfType<ToggleButton>().Single(b => (Part)b.Tag == Part.Pump).Visibility == Visibility.Visible);
+        Click((ToggleButton)Coolers.Children[0]); Must("air cooler", _s.LiquidCooler == false);
+        Click(RearFan); Must("no rear fan", !_s.RearFan); Click(RearFan);
+        Click(UseOrgb); Must("OpenRGB off", !_s.OpenRgb && !OrgbGet.IsVisible); Click(UseOrgb); Must("OpenRGB on", _s.OpenRgb);
+        if (_engine.Zones.Any(z => z.OptIn))
+        {
+            foreach (var z in _engine.Zones) if (z.OptIn) _s.For(z).On = false;
+            ShowLights(); Click(TabLights); Must("notice shows", FoundCard.IsVisible);
+            Click(FoundAll); Must("all switched on", !FoundCard.IsVisible && _engine.Zones.All(z => !z.OptIn || _s.For(z).On));
+        }
+        Click(TabLights); Click(LightsReport); Settle();
+        Must("report opens", TabSettings.IsChecked == true && ReportForm.IsVisible && !ReportOpen.IsVisible && !ReportGo.IsEnabled && _engine.Zones.All(z => ReportDetails.Text.Contains(z.Name)));
+        ReportWords.Text = "The left fan stays dark"; Click(ReportGo);
+        Must("report link", _opened!.StartsWith("https://github.com/ExfilBravo/afterglow/issues/new?title=The%20left%20fan%20stays%20dark&body=") && ReportNote.Text.StartsWith("Opened"));
+        Click(ReportCancel); Must("report closes", !ReportForm.IsVisible && ReportOpen.IsVisible);
         Click(_tabs[0]);
         Hex.Text = "#00FF50"; Must("colour code", _s.Scene.Color == new Rgb(0, 255, 80));
         Bright.Value = 35; Must("brightness", Math.Abs(_s.Scene.Brightness - 0.35) < 0.001);
@@ -738,7 +815,7 @@ public partial class MainWindow : Window
     {
         StartGuide();
         if (!done) { ((ToggleButton)GuideParts.Children[0]).IsChecked = true; ShowGuideNext(); return; }
-        for (int i = 0; _guide != null; i++) { foreach (ToggleButton b in GuideParts.Children) b.IsChecked = (int)(Part)b.Tag == i; GuideAnswer(); }
+        for (int i = 0; _guide != null; i++) { foreach (ToggleButton b in GuideParts.Children) b.IsChecked = (int)(Part)b.Tag == i % 6; GuideAnswer(); }
         Pick(_engine.Zones.First(z => _s.For(z).Parts?.Count > 0).Id);
     }
 

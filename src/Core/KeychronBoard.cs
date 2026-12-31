@@ -67,7 +67,7 @@ public sealed class KeychronBoard : ILightDevice
         Set(EffectId, (byte)(last.A - 1));
         Key(SetType, 0);
         var (points, known) = Layout(count);
-        Zones = [new("keychron", "Keychron keyboard", $"{count} keys, on its cable", count, count) { Fixed = true, CanDim = false, Points = points, Caps = known ? KeyLayout.Keys : null }];
+        Zones = [new("keychron", "Keychron keyboard", $"{count} keys, on its cable", count, count) { Fixed = true, CanDim = false, What = Thing.Keyboard, Points = points, Caps = known ? KeyLayout.Keys : null }];
         return true;
     }
 

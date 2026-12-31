@@ -5,7 +5,7 @@ public readonly record struct KeyCap(double X, double Y, double W, double H, Cap
 public enum CapColor { Light, Dark, Red }
 
 /// <summary>Where the keys really are on the user's 97-key Keychron with a knob, taken from a photo of it.</summary>
-public static class KeyLayout
+public static partial class KeyLayout
 {
     public const double Width = 19.25, Height = 6.5;
     /// <summary>Lit keys in each row of the keyboard's own table. The layout is only right for a board that matches.</summary>

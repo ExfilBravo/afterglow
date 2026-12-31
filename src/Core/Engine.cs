@@ -1,7 +1,7 @@
 namespace Afterglow.Core;
 
 /// <summary>The things in the case that a port can light.</summary>
-public enum Part { Front, Cpu, Rear, Strip }
+public enum Part { Front, Cpu, Rear, Strip, Top, Pump }
 
 public sealed class ZoneSetting { public bool On { get; set; } = true; public int Leds { get; set; } public int? Order { get; set; }
     /// <summary>LEDs in one fan on this port.</summary>
@@ -51,6 +51,8 @@ public sealed class Engine : IDisposable
         return leds;
     }
 
+    /// <summary>How many fans the front of the case has, for looks that know where things are.</summary>
+    public int FrontFans { get; set; } = 3;
     public Scene Scene { get => _scene; set => _scene = value; }
     public double Seconds => (Environment.TickCount64 - _start) / 1000.0;
     /// <summary>Raised on a worker thread when a device appears or goes away.</summary>
@@ -66,12 +68,20 @@ public sealed class Engine : IDisposable
         foreach (var t in _threads) t.Start();
     }
 
-    public static (string, Func<ILightDevice?>)[] Hardware =>
-        [("Motherboard", () => AuraBoard.Find()), ("Hub", () => IbpHub.Find()), ("Keychron", () => KeychronBoard.Find()), ("RAM", () => RamSticks.Find())];
+    /// <param name="openRgb">Whether to look for OpenRGB. Asked each time, so it can be switched off and on.</param>
+    public static (string, Func<ILightDevice?>)[] Hardware(Func<bool> openRgb) =>
+        [("Motherboard", () => AuraBoard.Find()), ("Hub", () => IbpHub.Find()), ("Keychron", () => KeychronBoard.Find()), ("RAM", () => RamSticks.Find()), ("OpenRGB", () => openRgb() ? OpenRgb.Find() : null)];
+
+    volatile string? _drop;
+    /// <summary>Lets go of one source of lights; it is looked for again shortly.</summary>
+    public void Drop(string kind) => _drop = kind;
+
+    /// <summary>The same hardware is already here by a better way.</summary>
+    bool Doubled(Zone z) => z.Twin != null && _slots.Any(s => s.Device?.Zones.Any(o => o.Twin == null && o.Id.StartsWith(z.Twin, StringComparison.Ordinal)) == true);
 
     /// <summary>In the order patterns flow through them: the user's order, or keyboard, motherboard, hub, RAM.</summary>
     public IReadOnlyList<Zone> Zones =>
-        [.. _slots.SelectMany(s => s.Device?.Zones ?? []).OrderBy(z => _setting(z).Order ?? (z.Id.StartsWith("key") ? -1 : 1000))];
+        [.. _slots.SelectMany(s => s.Device?.Zones ?? []).Where(z => !Doubled(z)).OrderBy(z => _setting(z).Order ?? (z.What == Thing.Keyboard ? -1 : 1000))];
 
     int Count(Zone z) => z.Fixed ? z.MaxLeds : Math.Clamp(_setting(z).Leds, 1, z.MaxLeds);
 
@@ -99,6 +109,7 @@ public sealed class Engine : IDisposable
             {
                 if (s.Device == null)
                 {
+                    if (_drop == s.Kind) _drop = null;
                     if (now >= s.NextSearch)
                     {
                         s.NextSearch = now + 5000;
@@ -109,7 +120,17 @@ public sealed class Engine : IDisposable
                     Thread.Sleep(100);
                     continue;
                 }
+                if (_drop == s.Kind)
+                {
+                    _drop = null;
+                    var old = s.Device;
+                    s.Device = null;
+                    old.Dispose();
+                    DevicesChanged?.Invoke();
+                    continue;
+                }
                 foreach (var z in s.Device.Zones) Update(s, z, now);
+                s.Device.EndFrame();
                 // Count from when the frame was due, so time spent sending isn't added to the wait.
                 due = Math.Max(due + s.Device.MinFrameMs, Environment.TickCount64 - s.Device.MinFrameMs);
                 Thread.Sleep((int)Math.Max(1, due - Environment.TickCount64));
@@ -117,6 +138,7 @@ public sealed class Engine : IDisposable
             catch (Exception e) when (e is IOException or TimeoutException or InvalidOperationException or UnauthorizedAccessException)
             {
                 // Unplugged or busy: let go and look for it again shortly.
+                Report.Note(s.Kind, e);
                 var gone = s.Device;
                 s.Device = null;
                 s.NextSearch = now + 2000;
@@ -136,12 +158,17 @@ public sealed class Engine : IDisposable
         if (_single is { } one && one.Item1 == z.Id) return OneLed(z, one.Item2);
         if (_flashZone == z.Id && now < Interlocked.Read(ref _flashEnd))
             return [.. Enumerable.Repeat(now / 250 % 2 == 0 ? Rgb.White : Rgb.Black, count)];
-        if (set.On && _scene is { Effect: Effect.Custom } made) return made.RenderRecipe(Seconds, Recipe.Places(z, count, set.Parts, set.FanLeds), z.CanDim);
+        if (set.On && _scene is { Effect: Effect.Custom } made) return made.RenderRecipe(Seconds, Recipe.Places(z, count, set.Parts, set.FanLeds, FrontFans), z.CanDim);
         return set.On ? _scene.Render(Seconds, z, count, Place(z), set.Ring) : new Rgb[count];
     }
 
     void Update(Slot s, Zone z, long now)
     {
+        if (z.OptIn && (Doubled(z) || !_setting(z).On && _single?.Item1 != z.Id && !(_flashZone == z.Id && now < Interlocked.Read(ref _flashEnd))))
+        {
+            if (s.Sent.Remove(z.Id)) s.Device!.Release(z);
+            return;
+        }
         var leds = Frame(z);
 
         // Unchanged frames are repeated once a second, in case something else touched the lights.

@@ -31,7 +31,7 @@ if (args is ["--ram", var report])
 // --light: shows red on the motherboard, blue on the hub and green on the keyboard for 25 seconds and reports what accepted it.
 if (args.Contains("--light"))
 {
-    Parallel.ForEach(Engine.Hardware, src =>
+    Parallel.ForEach(Engine.Hardware(() => true), src =>
     {
         try
         {

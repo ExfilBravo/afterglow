@@ -27,14 +27,17 @@ sealed class Model
         return new((x * Cy + z * Sy) * k, (y * Cp + toward * Sp) * k);
     }
 
-    static readonly Rect Shape = Around([.. from x in new[] { 0, Long } from y in new[] { 0.0, 1 } from z in new[] { 0, Deep } select Raw(x, y, z), Raw(Nose.X, Nose.Y, Nose.Z), Raw(NoseFar.X, NoseFar.Y, NoseFar.Z)]);
+    static readonly Rect Flat = Around([.. from x in new[] { 0, Long } from y in new[] { 0.0, 1 } from z in new[] { 0, Deep } select Raw(x, y, z)]);
+    static readonly Rect Pointed = Rect.Union(Flat, Around([Raw(Nose.X, Nose.Y, Nose.Z), Raw(NoseFar.X, NoseFar.Y, NoseFar.Z)]));
     static Rect Around(Point[] p) { var r = new Rect(p[0], p[0]); foreach (var q in p) r.Union(q); return r; }
 
     /// <summary>Width divided by height, as drawn.</summary>
-    public static double Aspect => Shape.Width / Shape.Height;
+    public static double Aspect(bool angled) => angled ? Pointed.Width / Pointed.Height : Flat.Width / Flat.Height;
 
-    public Model(Point topLeft, double height)
+    /// <param name="angled">Whether the front comes to a point.</param>
+    public Model(Point topLeft, double height, bool angled)
     {
+        var Shape = angled ? Pointed : Flat;
         _size = height / Shape.Height;
         _move = topLeft - new Point(Shape.X * _size, Shape.Y * _size);
         Bounds = new(topLeft, new Size(Shape.Width * _size, height));
