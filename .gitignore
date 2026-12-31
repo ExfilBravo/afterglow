@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+installer/app/
+installer/out/
+ai/
+# Private working notes
+NOTES.md

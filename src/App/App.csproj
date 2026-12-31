@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Afterglow</RootNamespace>
+    <AssemblyName>Afterglow</AssemblyName>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>Afterglow.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Afterglow.ico" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <ProjectReference Include="../Core/Core.csproj" />
+  </ItemGroup>
+  <!-- The administrator helper ships in its own folder beside the app. -->
+  <Target Name="AddRamHelper" AfterTargets="Publish">
+    <MSBuild Projects="../RamHelper/RamHelper.csproj" Targets="Restore;Publish" RemoveProperties="RuntimeIdentifier;SelfContained" Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)'))ram/" />
+  </Target>
+</Project>

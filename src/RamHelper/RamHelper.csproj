@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Afterglow.RamHelper</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Only the memory bus code: this part runs as administrator, so it stays small. -->
+    <Compile Include="../Core/SmBus.cs;../Core/EneRam.cs;../Core/RamLink.cs" />
+    <None Include="../Core/PawnIO/*" LinkBase="PawnIO" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
