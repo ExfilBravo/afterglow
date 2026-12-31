@@ -7,7 +7,8 @@ move LED by LED, and can design new looks from a few words with an AI that runs 
 
 **[Download for Windows](https://github.com/ExfilBravo/afterglow/releases/latest)** (Windows 10 or 11, 64-bit)
 
-**[Try the 1.2.0 beta](https://github.com/ExfilBravo/afterglow/releases/tag/v1.2.0-beta.1)** for lights on other people's hardware, through OpenRGB.
+This is a beta: lighting other people's hardware through OpenRGB is new and has only been tested with simulated devices.
+The version before it is [1.1.0](https://github.com/ExfilBravo/afterglow/releases/tag/v1.1.0).
 
 ## What it does
 
@@ -35,7 +36,7 @@ the only one it has been tested on:
 | Keychron keyboard with per-key RGB | On its cable, in cable mode. Tested on `3434:0950`. Its own lighting comes back when you quit |
 | DDR5 RAM with ENE lighting, on Intel boards | Off unless you add the free [PawnIO](https://pawnio.eu) driver. Also needs the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0). Tested with two G.Skill sticks |
 
-### Everything else, through OpenRGB (in the 1.2.0 beta)
+### Everything else, through OpenRGB
 
 [OpenRGB](https://openrgb.org) is a separate free program that knows hundreds of keyboards, mice, graphics cards,
 motherboards, coolers and fan hubs. Afterglow can light what OpenRGB finds:
@@ -67,11 +68,11 @@ Windows may warn about the setup file, because it isn't signed. Choose **More in
 
 ## Reporting a problem
 
-In the beta, open **Settings**, then **Report a problem**. Write what went wrong, and Afterglow opens it as a GitHub issue
+Open **Settings**, then **Report a problem**. Write what went wrong, and Afterglow opens it as a GitHub issue
 in your browser with the details filled in: versions, motherboard model, your lights and recent device errors. You see all of it
 first, and nothing is posted until you press Create on GitHub. It leaves out your name, folders and serial numbers.
 
-Without the beta, [open an issue](https://github.com/ExfilBravo/afterglow/issues/new) yourself.
+If the app won't start, [open an issue](https://github.com/ExfilBravo/afterglow/issues/new) yourself.
 
 ## Building it
 
