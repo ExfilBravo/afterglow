@@ -18,6 +18,8 @@ public sealed class KeychronBoard : ILightDevice
     byte[] _originalKeys = [], _keys = [];
     byte _originalType;
     int _value = -1, _missed;
+    byte _perKey;
+    long _nextLook;
     public IReadOnlyList<Zone> Zones { get; private set; } = [];
     public int MinFrameMs => 25;
 
@@ -64,7 +66,8 @@ public sealed class KeychronBoard : ILightDevice
         // An out-of-range effect becomes the last one (mixed); per-key colour is the one before it.
         Set(EffectId, 0xFF);
         if (Get(EffectId) is not { A: > 1 and < 0xFF } last) return false;
-        Set(EffectId, (byte)(last.A - 1));
+        _perKey = (byte)(last.A - 1);
+        Set(EffectId, _perKey);
         Key(SetType, 0);
         var (points, known) = Layout(count);
         Zones = [new("keychron", "Keychron keyboard", $"{count} keys, on its cable", count, count) { Fixed = true, CanDim = false, What = Thing.Keyboard, Points = points, Caps = known ? KeyLayout.Keys : null }];
@@ -102,7 +105,22 @@ public sealed class KeychronBoard : ILightDevice
         var (keys, value) = Convert(leds, _keys);
         SendKeys(keys);
         if (value != _value) { Set(Brightness, (byte)value); _value = value; }
+        KeepPerKey();
     }
+
+    /// <summary>
+    /// The keyboard's own shortcuts and Keychron's app can pick another effect, which ignores our colours. This
+    /// looks once a second and puts per-key colour back. Lights switched off at the keyboard (effect 0) stay off.
+    /// </summary>
+    void KeepPerKey()
+    {
+        if (Environment.TickCount64 < _nextLook) return;
+        _nextLook = Environment.TickCount64 + 1000;
+        if (Get(EffectId) is { } now && NeedsPerKey(now.A, _perKey)) Set(EffectId, _perKey);
+        if (Key(GetType_) is { } type && type[4] != 0) Key(SetType, 0);
+    }
+
+    public static bool NeedsPerKey(byte effect, byte perKey) => effect != 0 && effect != perKey;
 
     /// <summary>Hue and saturation per key, plus one brightness for the board. Black keys keep their last colour.</summary>
     public static (byte[] Keys, int Value) Convert(Rgb[] leds, byte[] previous)

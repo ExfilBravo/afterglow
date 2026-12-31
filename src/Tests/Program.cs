@@ -119,6 +119,7 @@ Check("no keys overlap or leave the board", caps.All(a => a.X >= 0 && a.Y >= 0 &
     && !caps.SelectMany((a, i) => caps.Skip(i + 1).Select(b => (a, b))).Any(p => p.a.X < p.b.X + p.b.W - 1e-9 && p.b.X < p.a.X + p.a.W - 1e-9 && p.a.Y < p.b.Y + p.b.H - 1e-9 && p.b.Y < p.a.Y + p.a.H - 1e-9));
 var table = KeyLayout.RowCounts.SelectMany((n, row) => Enumerable.Range(0, n).Select(c => (KeyLayout.RowCounts.Take(row).Sum() + c, row, c))).ToList();
 Check("the photo's layout is used only for a board that matches", KeychronBoard.Matches(table, 97) && !KeychronBoard.Matches([.. table.Skip(1)], 96) && !KeychronBoard.Matches([.. table.Select(c => (c.Item1, c.row, -c.c))], 97));
+Check("a keyboard that slips to its own effect is put back, one switched off is not", KeychronBoard.NeedsPerKey(3, 23) && !KeychronBoard.NeedsPerKey(23, 23) && !KeychronBoard.NeedsPerKey(0, 23));
 
 // Engine against stand-in devices: one healthy, one that fails once and must come back.
 var good = new Fake("good"); int opened = 0; Fake? flaky = null;
