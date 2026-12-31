@@ -126,6 +126,7 @@ public partial class MainWindow : Window
         OpenTab(0);
         SetUpSensors();
         SetUpReport();
+        SetUpUpdates();
         foreach (var (choice, name) in new[] { (ThemeChoice.Windows, "Automatic"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
         {
             var b = new ToggleButton { Content = name, Tag = choice, Style = (Style)FindResource("Segment"), ToolTip = choice == ThemeChoice.Windows ? "Follows the light or dark setting in Windows" : null };
@@ -787,6 +788,11 @@ public partial class MainWindow : Window
             ShowLights(); Click(TabLights); Must("notice shows", FoundCard.IsVisible);
             Click(FoundAll); Must("all switched on", !FoundCard.IsVisible && _engine.Zones.All(z => !z.OptIn || _s.For(z).On));
         }
+        Click(TabSettings);
+        Must("no notice without news", !UpdateNotice.IsVisible);
+        _s.NewestVersion = Version; ShowUpdate(); UpdateLayout(); Must("no notice for this version", !UpdateNotice.IsVisible);
+        _s.NewestVersion = "99.0.0-beta.3"; ShowUpdate(); UpdateLayout(); Must("notice for a newer one", UpdateNotice.IsVisible && (string)UpdateNotice.Content == "Version 99.0.0 beta 3 is out");
+        Click(UpdateCheck); Must("notice off", !_s.CheckUpdates && !UpdateNotice.IsVisible); Click(UpdateCheck); Must("notice on", _s.CheckUpdates && UpdateNotice.IsVisible);
         Click(TabLights); Click(LightsReport); Settle();
         Must("report opens", TabSettings.IsChecked == true && ReportForm.IsVisible && !ReportOpen.IsVisible && !ReportGo.IsEnabled && _engine.Zones.All(z => ReportDetails.Text.Contains(z.Name)));
         ReportWords.Text = "The left fan stays dark"; Click(ReportGo);

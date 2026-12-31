@@ -50,6 +50,7 @@ public partial class App : Application
         string? After(string name) => Array.IndexOf(e, name) is >= 0 and var at ? e.ElementAtOrDefault(at + 1) : null;
         if (After("--case") is { } look0) s.Case = Enum.Parse<CaseStyle>(look0);
         if (After("--fans") is { } count0) s.FrontFans = int.Parse(count0);
+        s.NewestVersion = After("--newest");
         if (e.Contains("--liquid")) s.LiquidCooler = true;
         if (e.Contains("--on") && After("--rig") is { } rig0) foreach (var z in OpenRgb.Saved(File.ReadAllBytes(rig0), 5)) s.For(z).On = true;
         var w = new MainWindow(s, new Engine(s.For, ("demo", () => new Demo(After("--rig"), After("--only")))), demo: true)

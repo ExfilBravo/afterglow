@@ -13,6 +13,9 @@ if (args is ["--looks", .. var wishes])
     return 0;
 }
 
+// Asks the real GitHub: Tests.dll --newest
+if (args is ["--newest"]) { Console.WriteLine(await Updates.Newest() ?? "no answer"); return 0; }
+
 if (args is ["--sensors", var seconds])
 {
     // Prints this PC's real readings through the helper: Tests.dll --sensors 10
@@ -151,6 +154,10 @@ using (var wire = new MemoryStream()) { SensorLink.Write(wire, pc); wire.Positio
 try { SensorLink.Read(new MemoryStream([255, 255, 255, 127, 0])); Check("odd sensor data is refused", false); } catch (IOException) { Check("odd sensor data is refused", true); }
 
 await OpenRgbTests.Run(Check);
+
+string[] order = ["1.1.0", "1.2.0-beta.1", "1.2.0-beta.2", "1.2.0-beta.10", "1.2.0", "1.10.0", "2.0.0-beta.1"];
+Check("versions are put in order", Enumerable.Range(0, order.Length).All(i => Enumerable.Range(0, order.Length).All(j => Updates.Newer("v" + order[i], order[j]) == i > j)));
+Check("odd answers about versions are ignored", new[] { "", "[]", "<html>", "{}", "{\"tag_name\":7}", "{\"tag_name\":\"v9.9.9/../../x\"}", "{\"tag_name\":\"latest\"}" }.All(a => Updates.Parse(a) == null) && Updates.Parse("{\"tag_name\":\"v1.3.0\"}") == "1.3.0" && !Updates.Newer(null, "1.0.0"));
 
 string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 string clean = Report.Clean($@"Can't open \\?\hid#vid_1b1c&pid_1b73#SERIAL123#{{x}} or {home}\AppData\a.json or C:\Users\Somebody Else\b, {Environment.UserName} on {Environment.MachineName}");

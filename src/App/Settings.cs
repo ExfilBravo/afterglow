@@ -36,6 +36,10 @@ public sealed class Settings
         var look = Case ?? (Zones.Keys.Any(k => k.StartsWith("ibp-", StringComparison.Ordinal)) || zones.Any(z => z.Id.StartsWith("ibp-", StringComparison.Ordinal)) ? CaseStyle.Angled : CaseStyle.Mesh);
         return new(look, Math.Clamp(FrontFans, 0, 3), RearFan, LiquidCooler ?? zones.Any(z => z.Likely == Part.Pump));
     }
+    /// <summary>Whether to ask GitHub once a day for the newest version number.</summary>
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    public string? NewestVersion { get; set; }
     public bool Fahrenheit { get; set; }
     public ThemeChoice Theme { get; set; }
     /// <summary>The effect to go back to when the lights are switched on again.</summary>

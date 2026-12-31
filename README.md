@@ -20,7 +20,8 @@ The version before it is [1.1.0](https://github.com/ExfilBravo/afterglow/release
   only reads them; it doesn't control your fans.
 - **Saved looks,** light and dark mode, start with Windows.
 - **Matches your ports to your fans** by blinking each one and asking what lit up.
-- **Nothing goes online by itself.** The only download is the AI model, during setup, if you tick it.
+- **Stays on your PC.** Once a day it asks GitHub for the newest version number, to tell you about updates. That sends nothing
+  about your PC, and you can turn it off in Settings. The only download is the AI model, during setup, if you tick it.
 
 ![A look made from the words "make it snow"](docs/snow.png)
 

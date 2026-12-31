@@ -31,7 +31,7 @@ public partial class MainWindow
 
     void SetUpReport()
     {
-        AboutText.Text = $"Afterglow {Version}";
+        AboutText.Text = $"Afterglow {Updates.Say(Version)}";
         ReportOpen.Click += (_, _) => { if (ReportForm.IsVisible) CloseReport(); else OpenReport(); };
         LightsReport.Click += (_, _) => OpenReport();
         ReportWords.TextChanged += (_, _) => ReportGo.IsEnabled = ReportWords.Text.Trim() != "";
