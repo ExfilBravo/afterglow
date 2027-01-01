@@ -131,6 +131,7 @@ public sealed class Engine : IDisposable
                 }
                 foreach (var z in s.Device.Zones) Update(s, z, now);
                 s.Device.EndFrame();
+                if (s.Device.Zones.Count > 0) s.Device.Settle(_scene, _setting(s.Device.Zones[0]).On);
                 // Count from when the frame was due, so time spent sending isn't added to the wait.
                 due = Math.Max(due + s.Device.MinFrameMs, Environment.TickCount64 - s.Device.MinFrameMs);
                 Thread.Sleep((int)Math.Max(1, due - Environment.TickCount64));

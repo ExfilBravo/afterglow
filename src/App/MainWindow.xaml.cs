@@ -127,6 +127,7 @@ public partial class MainWindow : Window
         SetUpSensors();
         SetUpReport();
         SetUpUpdates();
+        SetUpAway();
         foreach (var (choice, name) in new[] { (ThemeChoice.Windows, "Automatic"), (ThemeChoice.Light, "Light"), (ThemeChoice.Dark, "Dark") })
         {
             var b = new ToggleButton { Content = name, Tag = choice, Style = (Style)FindResource("Segment"), ToolTip = choice == ThemeChoice.Windows ? "Follows the light or dark setting in Windows" : null };
@@ -193,7 +194,7 @@ public partial class MainWindow : Window
         _save.Tick += (_, _) => { _save.Stop(); if (!_demo) _s.Save(); };
         _asus.Tick += (_, _) => { ShowAsus(); if (NoLights.IsVisible) ShowLights(); };
         IsVisibleChanged += (_, _) => { _frame.IsEnabled = _asus.IsEnabled = IsVisible; if (IsVisible) ShowAsus(); else { EndTest(); EndGuide(); } };
-        _engine.DevicesChanged += () => Dispatcher.BeginInvoke(() => { ShowRig(); ShowOrgb(); ShowLights(); View.Rebuild(); });
+        _engine.DevicesChanged += () => Dispatcher.BeginInvoke(() => { ShowRig(); ShowOrgb(); ShowAway(); ShowLights(); View.Rebuild(); });
 
         if (!demo)
         {
@@ -396,7 +397,7 @@ public partial class MainWindow : Window
             : "An AI on this PC designs it. Nothing goes online.");
     }
 
-    void Changed() { _save.Stop(); _save.Start(); }
+    void Changed() { _save.Stop(); _save.Start(); ShowAway(); }
 
     Rgb Current => _second ? _s.Scene.Color2 : _s.Scene.Color;
     void SetColor(Rgb c, bool keepHex = false) => Apply(_second ? _s.Scene with { Color2 = c } : _s.Scene with { Color = c }, keepHex);
@@ -792,6 +793,11 @@ public partial class MainWindow : Window
         Must("no notice without news", !UpdateNotice.IsVisible);
         _s.NewestVersion = Version; ShowUpdate(); UpdateLayout(); Must("no notice for this version", !UpdateNotice.IsVisible);
         _s.NewestVersion = "99.0.0-beta.3"; ShowUpdate(); UpdateLayout(); Must("notice for a newer one", UpdateNotice.IsVisible && (string)UpdateNotice.Content == "Version 99.0.0 beta 3 is out");
+        if (_engine.Zones.Any(z => z.Id == "keychron"))
+        {
+            Click(UseAway); Must("wireless look on", _s.Away.On && AwayText.Text.StartsWith("On wireless", StringComparison.Ordinal)); Click(UseAway); Must("wireless look off", !_s.Away.On);
+        }
+        else Must("no wireless look without the keyboard", !AwayCard.IsVisible);
         Click(UpdateCheck); Must("notice off", !_s.CheckUpdates && !UpdateNotice.IsVisible); Click(UpdateCheck); Must("notice on", _s.CheckUpdates && UpdateNotice.IsVisible);
         Click(TabLights); Click(LightsReport); Settle();
         Must("report opens", TabSettings.IsChecked == true && ReportForm.IsVisible && !ReportOpen.IsVisible && !ReportGo.IsEnabled && _engine.Zones.All(z => ReportDetails.Text.Contains(z.Name)));

@@ -228,4 +228,6 @@ public interface ILightDevice : IDisposable
     void EndFrame() { }
     /// <summary>A zone that is only used on request was switched off.</summary>
     void Release(Zone zone) { }
+    /// <summary>Called after every frame with the scene, for devices that can keep a look of their own.</summary>
+    void Settle(Scene scene, bool on) { }
 }

@@ -81,6 +81,7 @@ public partial class MainWindow
         b.Append($"- Effect: {_s.Scene.Effect}, brightness {_s.Scene.Brightness:P0}, speed {_s.Scene.Speed:P0}, {_s.Scene.Flow}\n");
         b.Append($"- Picture: {rig.Case} case, {rig.FrontFans} front fans, {(rig.Liquid ? "liquid" : "air")} cooler\n");
         var it = _demo ? null : OpenRgb.Current;
+        if (_s.Away.On) b.Append($"- Keyboard on wireless: saved {_s.Away.Saved}, came back with {_s.Away.Found}\n");
         b.Append($"- OpenRGB: {(!_s.OpenRgb ? "switched off" : it != null ? "connected" : "not found")}\n");
         if (it is { CannotAnimate.Count: > 0 }) b.Append($"- Left out: {string.Join(", ", it.CannotAnimate)}\n");
         if (!_demo && (AsusLighting.Running || AsusLighting.Enabled)) b.Append("- Armoury Crate's lighting service is on\n");

@@ -33,6 +33,7 @@ public partial class App : Application
         var settings = Settings.Load();
         Theme.Use(settings.Theme);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (settings.Theme == ThemeChoice.Windows) Theme.Use(settings.Theme); });
+        KeychronBoard.Memory = settings.Away;
         var engine = new Engine(settings.For, Engine.Hardware(() => settings.OpenRgb));
         var w = new MainWindow(settings, engine);
         ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(w.Reveal), null, -1, false);
@@ -51,6 +52,7 @@ public partial class App : Application
         if (After("--case") is { } look0) s.Case = Enum.Parse<CaseStyle>(look0);
         if (After("--fans") is { } count0) s.FrontFans = int.Parse(count0);
         s.NewestVersion = After("--newest");
+        s.Away.On = e.Contains("--away");
         if (e.Contains("--liquid")) s.LiquidCooler = true;
         if (e.Contains("--on") && After("--rig") is { } rig0) foreach (var z in OpenRgb.Saved(File.ReadAllBytes(rig0), 5)) s.For(z).On = true;
         var w = new MainWindow(s, new Engine(s.For, ("demo", () => new Demo(After("--rig"), After("--only")))), demo: true)
@@ -87,6 +89,7 @@ public partial class App : Application
         if (e.Contains("--guide")) w.DemoGuide(false);
         if (e.Contains("--matched")) w.DemoGuide(true);
         if (e.Contains("--settings")) w.OpenTab(3);
+        if (e.Contains("--away")) w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => w.AwayCard.BringIntoView());
         if (After("--report") is { } said) w.DemoReport(said);
         if (e.Contains("--sensors")) { w.OpenTab(2); w.DemoReadings(); }
         if (e.Contains("--sensors-off")) { w.OpenTab(2); w.DemoSensorsOff(); }

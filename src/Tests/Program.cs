@@ -119,6 +119,16 @@ Check("no keys overlap or leave the board", caps.All(a => a.X >= 0 && a.Y >= 0 &
     && !caps.SelectMany((a, i) => caps.Skip(i + 1).Select(b => (a, b))).Any(p => p.a.X < p.b.X + p.b.W - 1e-9 && p.b.X < p.a.X + p.a.W - 1e-9 && p.a.Y < p.b.Y + p.b.H - 1e-9 && p.b.Y < p.a.Y + p.a.H - 1e-9));
 var table = KeyLayout.RowCounts.SelectMany((n, row) => Enumerable.Range(0, n).Select(c => (KeyLayout.RowCounts.Take(row).Sum() + c, row, c))).ToList();
 Check("the photo's layout is used only for a board that matches", KeychronBoard.Matches(table, 97) && !KeychronBoard.Matches([.. table.Skip(1)], 96) && !KeychronBoard.Matches([.. table.Select(c => (c.Item1, c.row, -c.c))], 97));
+{
+    Scene Of(Effect e, double speed = 0.4) => Scene.Default with { Effect = e, Color = new(0, 0, 255), Brightness = 0.5, Speed = speed };
+    Check("wireless look: a solid colour keeps its colour and brightness", BoardLook.Closest(Of(Effect.Solid), true) is { Effect: 1, Brightness: 128, Hue: 170, Saturation: 255 });
+    Check("wireless look: off is dark", BoardLook.Closest(Of(Effect.Off), true).Brightness == 0 && BoardLook.Closest(Of(Effect.Fire), false).Brightness == 0);
+    Check("wireless look: every effect has one, and faster is faster", Enum.GetValues<Effect>().All(e => BoardLook.Closest(Of(e), true) is { Effect: >= 1 and <= 22 }) && BoardLook.Closest(Of(Effect.Rainbow, 0.9), true).Speed > BoardLook.Closest(Of(Effect.Rainbow, 0.2), true).Speed);
+    Check("wireless look: boards with another list only get a steady colour", Enum.GetValues<Effect>().All(e => BoardLook.Closest(Of(e), true, false).Effect == 1));
+    var look = BoardLook.Closest(Of(Effect.Comet), true);
+    Check("wireless look: a rounded brightness isn't a change, anything else is", new BoardLook(5, 180, 55, 0, 255).Matches(new(5, 179, 55, 0, 255)) && !new BoardLook(5, 180, 55, 0, 255).Matches(new(5, 100, 55, 0, 255)) && !new BoardLook(5, 180, 55, 0, 255).Matches(new(3, 180, 55, 0, 255)));
+    Check("wireless look: written and read the same", BoardLook.Parse(look.ToString()) == look && BoardLook.Parse("") == null && BoardLook.Parse("1 2 3 4 999") == null && BoardLook.Parse(null) == null);
+}
 Check("a keyboard that slips to its own effect is put back, one switched off is not", KeychronBoard.NeedsPerKey(3, 23) && !KeychronBoard.NeedsPerKey(23, 23) && !KeychronBoard.NeedsPerKey(0, 23));
 
 // Engine against stand-in devices: one healthy, one that fails once and must come back.

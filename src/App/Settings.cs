@@ -40,6 +40,8 @@ public sealed class Settings
     public bool CheckUpdates { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
     public string? NewestVersion { get; set; }
+    /// <summary>A similar look kept in a Keychron keyboard, for when it is on wireless.</summary>
+    public Away Away { get; set; } = new();
     public bool Fahrenheit { get; set; }
     public ThemeChoice Theme { get; set; }
     /// <summary>The effect to go back to when the lights are switched on again.</summary>

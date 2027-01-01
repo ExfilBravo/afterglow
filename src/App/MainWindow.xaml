@@ -196,6 +196,11 @@
             <TextBlock Text="Offline AI" Style="{StaticResource Head}"/>
             <CheckBox x:Name="UseAi" Content="Describe looks in words"/>
             <TextBlock x:Name="UseAiText" Style="{StaticResource Quiet}" Margin="0,6,50,24"/>
+            <StackPanel x:Name="AwayCard" Margin="0,0,0,24">
+              <TextBlock Text="Keyboard on wireless" Style="{StaticResource Head}"/>
+              <CheckBox x:Name="UseAway" Content="Keep a similar look"/>
+              <TextBlock x:Name="AwayText" Style="{StaticResource Quiet}" Margin="0,6,50,0"/>
+            </StackPanel>
             <TextBlock Text="RAM" Style="{StaticResource Head}"/>
             <CheckBox x:Name="Ram" Content="Control RAM lights"/>
             <TextBlock x:Name="RamText" Style="{StaticResource Quiet}" Margin="0,6,50,24" Text="Windows asks for permission to add or remove the small helper this needs."/>

@@ -34,7 +34,7 @@ the only one it has been tested on:
 |---|---|
 | ASUS motherboard ARGB headers | Aura USB controller `0B05:19AF`. Tested on a PRIME B760M |
 | iBUYPOWER Mini Hub | `3402:0900`. Experimental |
-| Keychron keyboard with per-key RGB | On its cable, in cable mode. Tested on `3434:0950`. Its own lighting comes back when you quit |
+| Keychron keyboard with per-key RGB | On its cable, in cable mode. Tested on `3434:0950`. Its own lighting comes back when you quit. For Bluetooth and the wireless receiver, Settings can save the closest built-in effect to the keyboard |
 | DDR5 RAM with ENE lighting, on Intel boards | Off unless you add the free [PawnIO](https://pawnio.eu) driver. Also needs the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0). Tested with two G.Skill sticks |
 
 ### Everything else, through OpenRGB
