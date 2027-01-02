@@ -49,17 +49,62 @@ public static class EneRam
         }
     }
 
-    /// <param name="rgb">Red, green, blue for each LED.</param>
-    public static bool Show(SmBus bus, Stick stick, byte[] rgb) => bus.Locked(() =>
+    const ushort Colours = 0x8100;
+
+    /// <summary>The LEDs worth sending: those that changed by more than the eye can tell, or all if nothing was sent yet.</summary>
+    public static List<int> Due(byte[]? sent, byte[] rgb) =>
+        [.. Enumerable.Range(0, rgb.Length / 3).Where(i => sent == null || Enumerable.Range(i * 3, 3).Any(k => Math.Abs(rgb[k] - sent[k]) > 2))];
+
+    /// <summary>Sends one stick its colours in as few bus commands as it can.</summary>
+    public sealed class Painter(SmBus bus, Stick stick)
     {
-        for (int i = 0; i < stick.Leds; i++)
+        byte[]? _sent;
+        long _allAt;
+
+        /// <summary>The chip moves on to the next LED by itself, so LEDs in a row need their place given only once.</summary>
+        public bool MovesOn { get; private set; }
+
+        /// <summary>Finds out whether the chip moves on by itself, by writing colours that way and reading them back.</summary>
+        public void Learn() => bus.Locked(() =>
         {
-            byte[] c = [rgb[i * 3], rgb[i * 3 + 2], rgb[i * 3 + 1]]; // the chip wants red, blue, green
-            if (!bus.WriteWord(stick.Address, 0x00, Swap((ushort)(0x8100 + i * 3)))) return false;
-            if (!bus.WriteBlock(stick.Address, 0x03, c)) return false;
+            int n = stick.Leds * 3;
+            _sent = null;
+            MovesOn = false;
+            if (!Write([.. Enumerable.Range(0, stick.Leds)], new byte[n])) return false;
+            byte[] trial = [.. Enumerable.Range(1, n).Select(i => (byte)i)];
+            MovesOn = true;
+            MovesOn = Write([.. Enumerable.Range(0, stick.Leds)], trial)
+                && Enumerable.Range(0, stick.Leds).All(i => Read(bus, stick.Address, (ushort)(Colours + i * 3)) == trial[i * 3]
+                    && Read(bus, stick.Address, (ushort)(Colours + i * 3 + 1)) == trial[i * 3 + 2]
+                    && Read(bus, stick.Address, (ushort)(Colours + i * 3 + 2)) == trial[i * 3 + 1]);
+            return MovesOn;
+        });
+
+        /// <param name="rgb">Red, green, blue for each LED.</param>
+        public bool Show(byte[] rgb)
+        {
+            long now = Environment.TickCount64;
+            // Everything is repeated once a second, in case something else touched the lights.
+            if (now - _allAt >= 1000) { _sent = null; _allAt = now; }
+            var due = Due(_sent, rgb);
+            if (!bus.Locked(() => Write(due, rgb))) { _sent = null; return false; }
+            _sent ??= new byte[rgb.Length];
+            foreach (int i in due) rgb.AsSpan(i * 3, 3).CopyTo(_sent.AsSpan(i * 3));
+            return true;
         }
-        return true;
-    });
+
+        bool Write(List<int> leds, byte[] rgb)
+        {
+            int next = -1;
+            foreach (int i in leds)
+            {
+                if (!(MovesOn && i == next) && !bus.WriteWord(stick.Address, 0x00, Swap((ushort)(Colours + i * 3)))) return false;
+                if (!bus.WriteBlock(stick.Address, 0x03, [rgb[i * 3], rgb[i * 3 + 2], rgb[i * 3 + 1]])) return false; // the chip wants red, blue, green
+                next = i + 1;
+            }
+            return true;
+        }
+    }
 
     static ushort Swap(ushort r) => (ushort)(r << 8 | r >> 8);
 

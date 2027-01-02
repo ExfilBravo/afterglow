@@ -47,19 +47,25 @@ static class Server
         {
             SmBus? bus = null;
             List<EneRam.Stick> sticks = [];
-            try { bus = new SmBus(); sticks = EneRam.Find(bus); }
-            catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or DllNotFoundException) { }
+            List<EneRam.Painter> painters = [];
+            try
+            {
+                bus = new SmBus();
+                sticks = EneRam.Find(bus);
+                foreach (var s in sticks) { var p = new EneRam.Painter(bus, s); p.Learn(); painters.Add(p); }
+            }
+            catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or DllNotFoundException) { sticks = []; }
             using (bus)
             {
                 pipe.Write([(byte)sticks.Count, .. sticks.Select(s => (byte)s.Leds)]);
-                while (bus != null && sticks.Count > 0)
+                while (sticks.Count > 0)
                 {
                     int n = pipe.ReadByte();
                     if (n < 0 || n >= sticks.Count) break;
                     var colours = new byte[sticks[n].Leds * 3];
                     pipe.ReadExactly(colours);
                     bool ok;
-                    try { ok = EneRam.Show(bus, sticks[n], colours); } catch (TimeoutException) { ok = false; }
+                    try { ok = painters[n].Show(colours); } catch (TimeoutException) { ok = false; }
                     pipe.WriteByte(ok ? (byte)1 : (byte)0);
                 }
             }

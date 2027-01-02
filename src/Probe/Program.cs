@@ -28,6 +28,40 @@ if (args is ["--ram", var report])
     return;
 }
 
+// --ram-speed <file>: runs effects on the sticks at the app's pace and writes the processor use. Quit Afterglow first.
+if (args is ["--ram-speed", var speeds])
+{
+    var o = new StringBuilder();
+    try
+    {
+        using var bus = new SmBus();
+        var painters = EneRam.Find(bus).Select(s => (s.Leds, Painter: new EneRam.Painter(bus, s))).ToList();
+        foreach (var p in painters) { p.Painter.Learn(); o.AppendLine($"stick with {p.Leds} LEDs, moves on by itself: {p.Painter.MovesOn}"); }
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        foreach (var effect in new[] { Effect.Fire, Effect.Rainbow, Effect.Wave, Effect.Aurora })
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            me.Refresh();
+            var before = me.TotalProcessorTime;
+            int frames = 0, refused = 0;
+            double due = 0;
+            while (clock.Elapsed.TotalSeconds < 6)
+            {
+                var leds = new Scene(effect, new(255, 0, 0), 0.7, 0.45).Render(clock.Elapsed.TotalSeconds, painters[0].Leds, ring: painters[0].Leds);
+                foreach (var p in painters) if (!p.Painter.Show([.. leds.SelectMany(c => new[] { c.R, c.G, c.B })])) refused++;
+                frames++;
+                due = Math.Max(due + 25, clock.Elapsed.TotalMilliseconds - 25);
+                Thread.Sleep((int)Math.Max(1, due - clock.Elapsed.TotalMilliseconds));
+            }
+            me.Refresh();
+            o.AppendLine($"{effect}: {frames / clock.Elapsed.TotalSeconds:0.0} frames a second, {refused} refused, {(me.TotalProcessorTime - before) / clock.Elapsed * 100:0.0}% of one core");
+        }
+    }
+    catch (Exception e) { o.AppendLine($"{e.GetType().Name}: {e.Message}"); }
+    File.WriteAllText(speeds, o.ToString());
+    return;
+}
+
 // --light: shows red on the motherboard, blue on the hub and green on the keyboard for 25 seconds and reports what accepted it.
 if (args.Contains("--light"))
 {

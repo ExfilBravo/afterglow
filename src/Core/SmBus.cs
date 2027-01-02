@@ -2,7 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace Afterglow.Core;
 
-/// <summary>The Intel memory bus, through the PawnIO driver. Needs administrator rights.</summary>
+/// <summary>
+/// The Intel memory bus, through the PawnIO driver. Needs administrator rights.
+/// The driver keeps a processor core busy while a command crosses the bus (about 0.6 ms each), so send as few as possible.
+/// Its sleeping modes (ioctl_set_sleep_mode) are no way out: measured, they slow the lights from 40 updates a second to 12 or fewer.
+/// </summary>
 public sealed class SmBus : IDisposable
 {
     const string Dll = @"C:\Program Files\PawnIO\PawnIOLib.dll";

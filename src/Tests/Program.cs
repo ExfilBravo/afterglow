@@ -111,6 +111,18 @@ var (hsv, val) = KeychronBoard.Convert([red, Rgb.Black, new(0, 0, 128), Rgb.Whit
 Check("keyboard colours: hue, saturation, shared brightness", hsv[0] == 0 && hsv[1] == 255 && hsv[6] == 170 && hsv[10] == 0 && val == 255);
 Check("a black key keeps its last colour", hsv[3] == 7 && hsv[4] == 8);
 
+{
+    byte[] was = [10, 10, 10, 50, 50, 50, 90, 90, 90];
+    Check("RAM: everything is sent the first time", EneRam.Due(null, was).SequenceEqual([0, 1, 2]));
+    Check("RAM: an unchanged frame sends nothing", EneRam.Due(was, [.. was]).Count == 0);
+    Check("RAM: only LEDs that visibly changed are sent", EneRam.Due(was, [12, 8, 10, 50, 50, 53, 90, 86, 90]).SequenceEqual([1, 2]));
+    Check("RAM: a slow fade is never more than 2 steps behind", Enumerable.Range(0, 256).Aggregate((Sent: new byte[3], Ok: true), (a, v) =>
+    {
+        byte[] now = [(byte)v, 0, 0];
+        var sent = EneRam.Due(a.Sent, now).Count > 0 ? now : a.Sent;
+        return (sent, a.Ok && Math.Abs(sent[0] - v) <= 2);
+    }).Ok);
+}
 Check("RAM lights set themselves up once, unless declined", RamSticks.ShouldSetUp(null, true, false) && !RamSticks.ShouldSetUp(false, true, false) && !RamSticks.ShouldSetUp(null, false, false) && !RamSticks.ShouldSetUp(null, true, true));
 
 var caps = KeyLayout.Keys;
